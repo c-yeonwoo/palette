@@ -39,9 +39,9 @@ jobs:
           name: test-report
           path: build/reports/tests/test/
 
-  # ── Frontend: build ──────────────────────────────────────────────────────────
+  # ── Frontend: test + build ───────────────────────────────────────────────────
   frontend-build:
-    name: Frontend Build
+    name: Frontend Tests & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -58,6 +58,9 @@ jobs:
 
       - name: Install deps
         run: npm ci
+
+      - name: Run tests
+        run: npm test
 
       - name: Build
         run: npm run build

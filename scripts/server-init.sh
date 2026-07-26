@@ -27,6 +27,9 @@ echo "=== [2/4] 앱 디렉토리 생성 ==="
 mkdir -p /opt/palette
 chmod 755 /opt/palette
 
+# 아래 두 파일은 최초 부트스트랩용으로만 내려받는다. 이후 갱신은 배포 워크플로
+# (.github/workflows/deploy-prod.yml 의 "호스트 설정 파일 동기화" 단계)가 배포 커밋
+# 기준으로 담당한다. 여기서만 내려받던 시절에는 레포 변경이 prod 에 영구히 반영되지 않았다.
 echo "=== [3/4] docker-compose.server.yml 다운로드 ==="
 curl -fsSL \
   https://raw.githubusercontent.com/c-yeonwoo/palette/main/docker-compose.server.yml \

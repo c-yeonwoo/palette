@@ -124,13 +124,13 @@ describe('AIProfileEnhanceScreen', () => {
     expect(onComplete).toHaveBeenCalledWith(mockResult);
   });
 
-  it('"인터뷰부터 다시 작성" 클릭 시 onRedoAnswers 호출 — 이전 화면 복귀', async () => {
+  it('"답변부터 다시 작성할래요" 클릭 시 onRedoAnswers 호출 — 이전 화면 복귀', async () => {
     (api.post as ReturnType<typeof vi.fn>).mockResolvedValue(mockResult);
     const onRedoAnswers = vi.fn();
     renderScreen({ onRedoAnswers });
 
-    await waitFor(() => expect(screen.getByText('인터뷰부터 다시 작성')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('인터뷰부터 다시 작성'));
+    await waitFor(() => expect(screen.getByText('답변부터 다시 작성할래요')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('답변부터 다시 작성할래요'));
 
     expect(onRedoAnswers).toHaveBeenCalled();
   });
