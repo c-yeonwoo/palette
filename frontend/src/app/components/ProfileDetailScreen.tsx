@@ -159,6 +159,9 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   // 실제 열람 비용(물감) — 백엔드 권위값. 베타엔 0. 버튼/안내 표기에 사용.
   const [unlockCost, setUnlockCost] = useState<number>(viewCost);
+  // 소개 요청 비용(물감) — 백엔드 권위값. 베타/무료 트라이얼이면 0.
+  // null = 아직 조회 전. 이때는 금액을 단정하지 않는다 (무료를 유료로, 유료를 무료로 표기하는 것 모두 방지).
+  const [introRequestCost, setIntroRequestCost] = useState<number | null>(null);
   // 열람 전 색 궁합 teaser (백엔드 profile-view-cost 가 내려줌)
   const [teaser, setTeaser] = useState<{ headline: string; viewerColorHex: string | null; targetColorHex: string | null } | null>(null);
 
@@ -183,6 +186,8 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
     // 베타 무료라도 게이트는 띄우고, '열람하기' 누르면 (무료로) 바로 상세로 넘어간다.
     if (degree < 2) {
       fetchProfileData();
+      // 1촌은 열람 게이트가 없지만 소개 요청 비용은 필요하다 (베타 무료 여부 표기).
+      fetchCosts().catch(() => {});
     } else {
       checkPaymentStatus();
     }
@@ -195,15 +200,23 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
       .catch(() => {});
   }, [userId]);
 
+  /** 열람·소개요청 비용 조회 (백엔드 권위값). 게이트 판단과 분리해 1촌에서도 재사용한다. */
+  const fetchCosts = async () => {
+    const data = await api.get<{
+      cost: number;
+      isAlreadyPaid: boolean;
+      introRequestCost?: number;
+      teaser?: { headline: string; viewerColorHex: string | null; targetColorHex: string | null } | null;
+    }>(`/api/v1/payment/profile-view-cost?targetUserId=${userId}`);
+    setUnlockCost(data.cost);
+    if (typeof data.introRequestCost === "number") setIntroRequestCost(data.introRequestCost);
+    if (data.teaser) setTeaser(data.teaser);
+    return data;
+  };
+
   const checkPaymentStatus = async () => {
     try {
-      const data = await api.get<{
-        cost: number;
-        isAlreadyPaid: boolean;
-        teaser?: { headline: string; viewerColorHex: string | null; targetColorHex: string | null } | null;
-      }>(`/api/v1/payment/profile-view-cost?targetUserId=${userId}`);
-      setUnlockCost(data.cost);
-      if (data.teaser) setTeaser(data.teaser);
+      const data = await fetchCosts();
       // 이미 열람한 프로필만 게이트 생략. (베타 무료여도 첫 열람은 게이트 노출 → 열람 동기)
       if (data.isAlreadyPaid) {
         setIsPaid(true);
@@ -380,9 +393,10 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
       setRequestMessage("");
     } catch (error: any) {
       console.error("Failed to create matchmaking request:", error);
-      // 최고가 액션(100 물감) — 잔액 부족 시 충전 화면으로 유도 (프로필 열람 게이트와 동일 처리)
+      // 최고가 액션 — 잔액 부족 시 충전 화면으로 유도 (프로필 열람 게이트와 동일 처리)
       if (error?.status === 402 || /INSUFFICIENT_BALANCE/.test(error?.message ?? "")) {
-        toast.error("물감이 부족해요 · 소개 요청에는 100 물감이 필요합니다");
+        const needed = introRequestCost && introRequestCost > 0 ? `${introRequestCost} 물감` : "물감";
+        toast.error(`물감이 부족해요 · 소개 요청에는 ${needed}이 필요합니다`);
         setShowMatchmakerModal(false);
         setModalStep(1);
         if (onNavigateToBilling) onNavigateToBilling();
@@ -912,13 +926,28 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
                     </div>
                   </div>
 
-                  {/* ADR 0044 — 소개 요청 100 물감 차감 안내 (압축: 헤드라인 + ⓘ) */}
-                  <div className="rounded-xl bg-primary/5 border border-primary/15 px-3.5 py-3 flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-primary">소개 요청 1회 — 100 물감 (10,000원)</p>
-                    <InfoHint title="100 물감은 이렇게 쓰여요" tone="primary">
-                      차감 즉시 요청이 진행돼요. 주선자가 거절하거나 만료되면 자동 환불됩니다.
-                    </InfoHint>
-                  </div>
+                  {/* ADR 0044 — 소개 요청 비용 안내. 금액은 백엔드 권위값(introRequestCost)만 사용한다. */}
+                  {introRequestCost !== null && (
+                    <div className="rounded-xl bg-primary/5 border border-primary/15 px-3.5 py-3 flex items-center justify-between gap-2">
+                      {introRequestCost > 0 ? (
+                        <>
+                          <p className="text-xs font-semibold text-primary">
+                            소개 요청 1회 — {introRequestCost} 물감 ({(introRequestCost * 100).toLocaleString()}원)
+                          </p>
+                          <InfoHint title={`${introRequestCost} 물감은 이렇게 쓰여요`} tone="primary">
+                            차감 즉시 요청이 진행돼요. 주선자가 거절하거나 만료되면 자동 환불됩니다.
+                          </InfoHint>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-xs font-semibold text-primary">소개 요청 — 베타 기간 무료</p>
+                          <InfoHint title="지금은 무료예요" tone="primary">
+                            베타 기간에는 물감이 차감되지 않아요. 주선자가 수락하면 바로 소개가 진행됩니다.
+                          </InfoHint>
+                        </>
+                      )}
+                    </div>
+                  )}
 
                   {/* Optional message */}
                   <div className="space-y-2">
@@ -944,7 +973,9 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
                     이전
                   </Button>
                   <Button className="flex-1 gap-1.5" onClick={handleConfirmMatchRequest}>
-                    100 물감으로 요청하기
+                    {introRequestCost && introRequestCost > 0
+                      ? `${introRequestCost} 물감으로 요청하기`
+                      : "소개 요청 보내기"}
                   </Button>
                 </div>
               </div>

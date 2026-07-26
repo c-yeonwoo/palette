@@ -36,10 +36,24 @@ class NudgeEntity(
     @Column(name = "status", nullable = false, length = 32)
     var status: String = "PENDING",
 
+    /** [fromUserId] 의 응답. null = 미응답. BOTH_ACCEPTED 판정에 사용. */
+    @Column(name = "from_accepted")
+    var fromAccepted: Boolean? = null,
+
+    /** [toUserId] 의 응답. null = 미응답. */
+    @Column(name = "to_accepted")
+    var toAccepted: Boolean? = null,
+
     @Column(name = "proposed_at", nullable = false, updatable = false)
     var proposedAt: Instant = Instant.now(),
 ) {
     protected constructor() : this(
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()
     )
+
+    companion object {
+        const val STATUS_PENDING = "PENDING"
+        const val STATUS_BOTH_ACCEPTED = "BOTH_ACCEPTED"
+        const val STATUS_REJECTED = "REJECTED"
+    }
 }

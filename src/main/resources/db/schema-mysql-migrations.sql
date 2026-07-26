@@ -602,3 +602,9 @@ CREATE TABLE IF NOT EXISTS daily_answers (
     UNIQUE KEY uk_daily_answer_user_date (user_id, answer_date),
     INDEX idx_daily_answer_user (user_id)
 ) ENGINE=InnoDB;
+
+-- ── 34. 연결 제안(Nudge) 당사자 응답 ────────────────────────────────────────
+-- 제안이 저장만 되고 수신자에게 도달하지 않던 문제 수정. 양쪽 응답을 각각 기록해
+-- 둘 다 수락하면 BOTH_ACCEPTED 로 전이한다. 재적재 시 기존 컬럼 에러는 continue-on-error 로 무시.
+ALTER TABLE matchmaker_nudges ADD COLUMN from_accepted BIT(1);
+ALTER TABLE matchmaker_nudges ADD COLUMN to_accepted BIT(1);

@@ -4,6 +4,7 @@ import kr.ai.palette.domain.auth.AuthUser
 import kr.ai.palette.domain.common.UserId
 import kr.ai.palette.domain.friendship.FriendshipRepository
 import kr.ai.palette.domain.matchmaker.*
+import kr.ai.palette.domain.notification.PaletteEvent
 import kr.ai.palette.domain.profile.ProfileRepository
 import kr.ai.palette.infrastructure.ratelimit.RateLimiter
 import kr.ai.palette.infrastructure.seed.SeedUserPolicy
@@ -15,6 +16,7 @@ import kr.ai.palette.persistence.matchmaker.NudgeJpaRepository
 import kr.ai.palette.persistence.matchmaker.WithdrawalRequestJpaRepository
 import kr.ai.palette.presentation.profile.ColorTypeDto
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.transaction.annotation.Transactional
@@ -45,6 +47,7 @@ class MatchmakerController(
     @Value("\${app.withdrawal.account-min-age-days:30}") private val withdrawalAccountMinAgeDays: Long, // ADR 0045 — 30일 cooling
     @Value("\${app.withdrawal.min-successful-matches:1}") private val withdrawalMinSuccessfulMatches: Int, // ADR 0046 — 매칭 1건 이상
     private val rateLimiter: RateLimiter,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
 
     @GetMapping("/marketplace")
@@ -386,7 +389,20 @@ class MatchmakerController(
                 toUserId = toUserId,
                 message = request.message,
                 pointsSpent = 0,
-                status = "PENDING",
+                status = NudgeEntity.STATUS_PENDING,
+            )
+        )
+
+        // 양 당사자에게 제안 도착 알림. 이 발행이 없으면 제안이 저장만 되고 아무에게도 도달하지 않는다.
+        eventPublisher.publishEvent(
+            PaletteEvent.NudgeProposed(
+                nudgeId = saved.id.toString(),
+                matchmakerName = displayName(authUser.userId) ?: "지인",
+                fromUserId = fromUserId.toString(),
+                toUserId = toUserId.toString(),
+                fromName = displayName(UserId(fromUserId)) ?: "상대방",
+                toName = displayName(UserId(toUserId)) ?: "상대방",
+                message = request.message,
             )
         )
 
@@ -397,6 +413,98 @@ class MatchmakerController(
                 "pointsSpent" to 0,
             )
         )
+    }
+
+    /**
+     * 내가 당사자로 지목된 연결 제안 목록 — 수신자 관점.
+     */
+    @GetMapping("/me/nudges/received")
+    fun getReceivedNudges(
+        @AuthenticationPrincipal authUser: AuthUser
+    ): ResponseEntity<ReceivedNudgesResponse> {
+        val myId = authUser.userId.value
+        val received = nudgeJpaRepository
+            .findByFromUserIdOrToUserIdOrderByProposedAtDesc(myId, myId)
+            .mapNotNull { nudge ->
+                val iAmFrom = nudge.fromUserId == myId
+                val partnerId = if (iAmFrom) nudge.toUserId else nudge.fromUserId
+                val partner = toClientMember(UserId(partnerId), null) ?: return@mapNotNull null
+                ReceivedNudgeResponse(
+                    id = nudge.id.toString(),
+                    matchmakerName = displayName(UserId(nudge.matchmakerUserId)) ?: "지인",
+                    partner = partner,
+                    message = nudge.message,
+                    status = nudge.status,
+                    myResponse = if (iAmFrom) nudge.fromAccepted else nudge.toAccepted,
+                    proposedAt = nudge.proposedAt.toString(),
+                )
+            }
+        return ResponseEntity.ok(ReceivedNudgesResponse(received))
+    }
+
+    /**
+     * 연결 제안 응답 — 당사자만 호출 가능. 양쪽 수락 시 BOTH_ACCEPTED, 한쪽 거절 시 REJECTED.
+     */
+    @PostMapping("/me/nudges/{nudgeId}/respond")
+    @Transactional  // 이벤트 발행을 tx 안에서 → AFTER_COMMIT 알림 리스너 발화
+    fun respondToNudge(
+        @AuthenticationPrincipal authUser: AuthUser,
+        @PathVariable nudgeId: UUID,
+        @RequestBody request: RespondNudgeRequest,
+    ): ResponseEntity<Map<String, Any?>> {
+        val nudge = nudgeJpaRepository.findById(nudgeId).orElse(null)
+            ?: return ResponseEntity.notFound().build()
+
+        val myId = authUser.userId.value
+        val iAmFrom = nudge.fromUserId == myId
+        val iAmTo = nudge.toUserId == myId
+        if (!iAmFrom && !iAmTo) {
+            return ResponseEntity.status(403).body(mapOf("error" to "이 제안의 당사자가 아닙니다"))
+        }
+        if (nudge.status != NudgeEntity.STATUS_PENDING) {
+            return ResponseEntity.status(409).body(mapOf("error" to "이미 처리된 제안입니다", "status" to nudge.status))
+        }
+
+        if (iAmFrom) nudge.fromAccepted = request.accept else nudge.toAccepted = request.accept
+
+        if (!request.accept) {
+            nudge.status = NudgeEntity.STATUS_REJECTED
+        } else if (nudge.fromAccepted == true && nudge.toAccepted == true) {
+            nudge.status = NudgeEntity.STATUS_BOTH_ACCEPTED
+        }
+        nudgeJpaRepository.save(nudge)
+
+        when (nudge.status) {
+            NudgeEntity.STATUS_REJECTED -> eventPublisher.publishEvent(
+                PaletteEvent.NudgeDeclined(
+                    nudgeId = nudge.id.toString(),
+                    matchmakerUserId = nudge.matchmakerUserId.toString(),
+                )
+            )
+            NudgeEntity.STATUS_BOTH_ACCEPTED -> eventPublisher.publishEvent(
+                PaletteEvent.NudgeAccepted(
+                    nudgeId = nudge.id.toString(),
+                    matchmakerUserId = nudge.matchmakerUserId.toString(),
+                    fromUserId = nudge.fromUserId.toString(),
+                    toUserId = nudge.toUserId.toString(),
+                )
+            )
+            // PENDING — 상대 응답 대기. 알림 없음(상대를 재촉하지 않는다).
+            else -> Unit
+        }
+
+        return ResponseEntity.ok(
+            mapOf(
+                "success" to true,
+                "status" to nudge.status,
+            )
+        )
+    }
+
+    /** 알림·목록 표기용 이름 (실명 우선, 없으면 닉네임). */
+    private fun displayName(userId: UserId): String? {
+        val user = userRepository.findById(userId) ?: return null
+        return user.privateInfo.realName.ifBlank { user.publicInfo.nickname }.takeIf { it.isNotBlank() }
     }
 
     /**
@@ -478,6 +586,27 @@ data class MembersResponse(
 
 data class NudgesResponse(
     val nudges: List<NudgeProposalResponse>,
+)
+
+data class RespondNudgeRequest(
+    val accept: Boolean,
+)
+
+data class ReceivedNudgesResponse(
+    val nudges: List<ReceivedNudgeResponse>,
+)
+
+data class ReceivedNudgeResponse(
+    val id: String,
+    /** 제안한 주선자 이름 */
+    val matchmakerName: String,
+    /** 나와 연결하려는 상대 */
+    val partner: ClientMember,
+    val message: String?,
+    val status: String,          // PENDING | BOTH_ACCEPTED | REJECTED
+    /** 내 응답 — null 이면 아직 응답 안 함 */
+    val myResponse: Boolean?,
+    val proposedAt: String,
 )
 
 data class ClientMember(

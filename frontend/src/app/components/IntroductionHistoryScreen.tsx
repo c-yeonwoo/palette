@@ -83,7 +83,15 @@ const MEETING_INTENT_OPTIONS = [
 
 type TabType = "pending" | "completed";
 
-export function IntroductionHistoryScreen({ onBack, onViewProfile }: { onBack?: () => void; onViewProfile?: (userId: string) => void }) {
+export function IntroductionHistoryScreen({
+  onBack,
+  onViewProfile,
+  onNavigateToReceivedNudges,
+}: {
+  onBack?: () => void;
+  onViewProfile?: (userId: string) => void;
+  onNavigateToReceivedNudges?: () => void;
+}) {
   const [activeTab, setActiveTab] = useState<TabType>("pending");
   const [pendingItems, setPendingItems] = useState<MatchRequestWithRole[]>([]);
   const [completedItems, setCompletedItems] = useState<RelationshipStatus[]>([]);
@@ -98,9 +106,20 @@ export function IntroductionHistoryScreen({ onBack, onViewProfile }: { onBack?: 
   const [feedbackDone, setFeedbackDone] = useState<Set<string>>(new Set());
   const [activeChat, setActiveChat] = useState<ActiveChat | null>(null);
   const [showRejectionRecovery, setShowRejectionRecovery] = useState(false);
+  // 알림을 놓쳐도 도달할 수 있게 하는 상시 진입점 (받은 연결 제안)
+  const [pendingNudgeCount, setPendingNudgeCount] = useState(0);
 
   useEffect(() => {
     fetchData();
+  }, []);
+
+  useEffect(() => {
+    api.get<{ nudges: { status: string; myResponse: boolean | null }[] }>("/api/v1/matchmakers/me/nudges/received")
+      .then((res) => {
+        const actionable = (res.nudges ?? []).filter((n) => n.status === "PENDING" && n.myResponse === null);
+        setPendingNudgeCount(actionable.length);
+      })
+      .catch(() => { /* 진입점 배너만 숨김 */ });
   }, []);
 
   const fetchData = async () => {
@@ -286,6 +305,26 @@ export function IntroductionHistoryScreen({ onBack, onViewProfile }: { onBack?: 
         {/* ── 진행 중 탭 ── */}
         {activeTab === "pending" && (
           <>
+            {pendingNudgeCount > 0 && onNavigateToReceivedNudges && (
+              <button
+                type="button"
+                onClick={onNavigateToReceivedNudges}
+                className="w-full mb-3 rounded-2xl border border-brand-strong/30 bg-brand-soft px-4 py-3.5 flex items-center gap-3 text-left"
+              >
+                <div className="w-9 h-9 rounded-xl bg-brand-strong/10 flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4 text-brand-strong" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold text-foreground">
+                    지인이 이어준 연결 {pendingNudgeCount}건
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    수락하면 서로에게 소개가 시작돼요
+                  </p>
+                </div>
+                <ChevronLeft className="w-4 h-4 text-muted-foreground rotate-180 shrink-0" />
+              </button>
+            )}
             {showRejectionRecovery && (
               <div className="mb-3 rounded-2xl border border-border bg-brand-soft px-4 py-3.5 space-y-2">
                 <p className="text-sm font-semibold text-foreground">이건 당신 잘못이 아니에요</p>

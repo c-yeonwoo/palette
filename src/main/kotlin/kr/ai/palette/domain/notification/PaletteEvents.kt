@@ -49,6 +49,37 @@ sealed class PaletteEvent {
         val requesterId: String
     ) : PaletteEvent()
 
+    // ── 연결 제안(Nudge) 이벤트 ────────────────────────────────────────
+
+    /**
+     * 주선자가 자신의 두 지인을 연결하자고 제안 — **양 당사자**에게 알림.
+     *
+     * 이 이벤트가 없으면 제안이 저장만 되고 아무에게도 도달하지 않는다 (능동 주선 경로 단절).
+     */
+    data class NudgeProposed(
+        val nudgeId: String,
+        val matchmakerName: String,
+        val fromUserId: String,
+        val toUserId: String,
+        val fromName: String,
+        val toName: String,
+        val message: String?,
+    ) : PaletteEvent()
+
+    /** 연결 제안 양쪽 수락 — 주선자와 두 당사자에게 알림 */
+    data class NudgeAccepted(
+        val nudgeId: String,
+        val matchmakerUserId: String,
+        val fromUserId: String,
+        val toUserId: String,
+    ) : PaletteEvent()
+
+    /** 연결 제안 불성립 — 주선자에게만 알림. 누가 거절했는지는 알리지 않는다. */
+    data class NudgeDeclined(
+        val nudgeId: String,
+        val matchmakerUserId: String,
+    ) : PaletteEvent()
+
     // ── 친구 요청 이벤트 ──────────────────────────────────────────────
 
     /** 친구 요청 도착: 피요청자에게 알림 */

@@ -131,6 +131,65 @@ class NotificationEventListener(
             )
         }
 
+    // ── 연결 제안(Nudge) ───────────────────────────────────────────────
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onNudgeProposed(event: PaletteEvent.NudgeProposed) = runSafely("NudgeProposed") {
+        // 양쪽에 상대 이름을 바꿔 넣어 각각 발송한다.
+        listOf(
+            event.fromUserId to event.toName,
+            event.toUserId to event.fromName,
+        ).forEach { (userId, partnerName) ->
+            notificationService.create(
+                userId = userId,
+                type = NotificationType.NUDGE_PROPOSED,
+                title = "${event.matchmakerName}님이 연결을 제안했어요",
+                body = buildString {
+                    append("${partnerName}님과 잘 맞을 것 같다고 해요")
+                    if (!event.message.isNullOrBlank()) {
+                        append(" — \"${event.message}\"")
+                    }
+                },
+                metadata = mapOf("nudgeId" to event.nudgeId)
+            )
+        }
+    }
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onNudgeAccepted(event: PaletteEvent.NudgeAccepted) = runSafely("NudgeAccepted") {
+        listOf(event.fromUserId, event.toUserId).forEach { userId ->
+            notificationService.create(
+                userId = userId,
+                type = NotificationType.NUDGE_ACCEPTED,
+                title = "양쪽 모두 좋다고 했어요 🤝",
+                body = "연결 제안에 두 분 다 관심을 보였어요. 이제 소개를 진행할 수 있어요.",
+                metadata = mapOf("nudgeId" to event.nudgeId)
+            )
+        }
+        notificationService.create(
+            userId = event.matchmakerUserId,
+            type = NotificationType.NUDGE_ACCEPTED,
+            title = "연결 제안이 통했어요 🎊",
+            body = "제안한 두 분 모두 수락했어요. 좋은 눈이네요.",
+            metadata = mapOf("nudgeId" to event.nudgeId)
+        )
+    }
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onNudgeDeclined(event: PaletteEvent.NudgeDeclined) = runSafely("NudgeDeclined") {
+        // S-001 — 정서적 회복 톤. 누가 거절했는지는 밝히지 않는다.
+        notificationService.create(
+            userId = event.matchmakerUserId,
+            type = NotificationType.NUDGE_DECLINED,
+            title = "이번 연결은 이어지지 않았어요",
+            body = "타이밍이 맞지 않았을 뿐이에요. 다른 조합으로 다시 제안해보세요.",
+            metadata = mapOf("nudgeId" to event.nudgeId)
+        )
+    }
+
     // ── 친구 요청 ──────────────────────────────────────────────────────
 
     @Async
