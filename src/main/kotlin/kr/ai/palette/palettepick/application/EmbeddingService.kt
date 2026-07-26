@@ -24,7 +24,7 @@ import java.util.UUID
  * 스킵 조건: 입력 텍스트 SHA-256 hash 가 기존 저장된 hash 와 같으면 호출 X.
  */
 @Service
-class EmbeddingService(
+open class EmbeddingService(
     @Value("\${openai.api-key}")
     private val apiKey: String,
     @Value("\${openai.embedding.model:text-embedding-3-small}")
@@ -79,6 +79,20 @@ class EmbeddingService(
         val introVec = embed(userId.toString(), introText.ifBlank { "(빈 프로필)" }, purpose = "profile_embedding_intro")
         val idealVec = embed(userId.toString(), idealText.ifBlank { "(빈 이상형)" }, purpose = "profile_embedding_ideal")
 
+        // 실패한 벡터를 새 hash 와 함께 저장하면, 다음 호출에서 hash 가 일치해 "최신"으로 오판한다.
+        // 그러면 사용자가 프로필을 수정할 때까지 영구히 재시도하지 않고 상호 유사도 점수가 0으로 고정된다.
+        // → 저장을 건너뛰어 stale 상태를 유지하고 다음 호출에서 다시 시도하게 한다.
+        if (introVec == null || idealVec == null) {
+            log.error(
+                "임베딩 갱신 중단 — 실패 벡터를 저장하지 않음. user={} intro={} ideal={} 기존임베딩={}",
+                userId,
+                if (introVec == null) "실패" else "성공",
+                if (idealVec == null) "실패" else "성공",
+                if (existing != null) "유지" else "없음",
+            )
+            return existing
+        }
+
         return if (existing != null) {
             existing.introEmbedding = ProfileEmbeddingEntity.pack(introVec)
             existing.idealEmbedding = ProfileEmbeddingEntity.pack(idealVec)
@@ -101,8 +115,13 @@ class EmbeddingService(
         }
     }
 
-    /** 단일 텍스트 임베딩 호출 — 안전바: timeout/retry/fallback (zero vector)/audit. */
-    private fun embed(userId: String, text: String, purpose: String): FloatArray {
+    /**
+     * 단일 텍스트 임베딩 호출 — 안전바: timeout/retry/audit.
+     *
+     * @return 임베딩 벡터. **null = 최종 실패** — 호출 측은 이 값을 저장해서는 안 된다.
+     *   (stub 모드의 zero vector 는 의도된 값이므로 null 이 아니다.)
+     */
+    internal open fun embed(userId: String, text: String, purpose: String): FloatArray? {
         if (isStubMode) return FloatArray(ProfileEmbeddingEntity.DIMENSION) { 0f }
 
         val startMs = System.currentTimeMillis()
@@ -137,13 +156,13 @@ class EmbeddingService(
             }
         }
 
-        // 최종 실패 — fallback zero vector + audit
+        // 최종 실패 — audit 남기고 null 반환. zero vector 를 폴백으로 쓰지 않는다(호출 측 주석 참조).
         logUsage(
             userId, purpose, "FAILED", System.currentTimeMillis() - startMs, 0, 0,
             error = lastError?.let { "${it.javaClass.simpleName}: ${it.message?.take(150)}" },
         )
-        log.error("임베딩 호출 최종 실패 — zero vector 적용. user={} cause={}", userId, lastError?.message)
-        return FloatArray(ProfileEmbeddingEntity.DIMENSION) { 0f }
+        log.error("임베딩 호출 최종 실패 user={} cause={}", userId, lastError?.message)
+        return null
     }
 
     private fun sha256(text: String): String {

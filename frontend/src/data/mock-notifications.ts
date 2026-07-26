@@ -41,5 +41,7 @@ export interface AppNotification {
   meta?: {
     matchId?: string;
     userId?: string;
+    /** 연결 제안(Nudge) 딥링크 — 받은 연결 제안 화면으로 이동 */
+    nudgeId?: string;
   };
 }

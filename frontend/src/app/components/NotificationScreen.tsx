@@ -45,6 +45,8 @@ interface NotificationScreenProps {
   onBack: () => void;
   /** 딥링크: 매칭 상세 열기 */
   onOpenMatch?: (matchId: string) => void;
+  /** 딥링크: 받은 연결 제안 열기 */
+  onOpenNudge?: (nudgeId: string) => void;
 }
 
 type TabKey = "all" | NotificationCategory;
@@ -85,6 +87,9 @@ const TYPE_MAP: Record<string, { category: NotificationCategory; action: Notific
   MATCH_REJECTED_BY_TARGET: { category: "match",      action: "match_rejected" },
   FRIEND_REQUEST:           { category: "system",     action: "service_notice" },
   FRIEND_ACCEPTED:          { category: "system",     action: "service_notice" },
+  NUDGE_PROPOSED:           { category: "match",      action: "match_received" },
+  NUDGE_ACCEPTED:           { category: "match",      action: "match_accepted" },
+  NUDGE_DECLINED:           { category: "matchmaker", action: "matchmaker_rejected" },
   PROFILE_VIEW:             { category: "system",     action: "service_notice" },
   FRIEND_NEW_SIGNUP:        { category: "system",     action: "service_notice" },
   FEED_REFRESHED:           { category: "system",     action: "event" },
@@ -115,11 +120,11 @@ function toAppNotification(n: BackendNotification): AppNotification {
     body: n.body,
     read: n.isRead,
     createdAt: n.createdAt,
-    meta: { matchId: n.metadata?.matchId, userId: n.metadata?.userId },
+    meta: { matchId: n.metadata?.matchId, userId: n.metadata?.userId, nudgeId: n.metadata?.nudgeId },
   };
 }
 
-export function NotificationScreen({ onBack, onOpenMatch }: NotificationScreenProps) {
+export function NotificationScreen({ onBack, onOpenMatch, onOpenNudge }: NotificationScreenProps) {
   const [activeTab, setActiveTab] = useState<TabKey>("all");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
@@ -144,7 +149,9 @@ export function NotificationScreen({ onBack, onOpenMatch }: NotificationScreenPr
 
   const handleTap = (notif: AppNotification) => {
     markRead(notif.id);
-    if (notif.meta?.matchId && onOpenMatch) {
+    if (notif.meta?.nudgeId && onOpenNudge) {
+      onOpenNudge(notif.meta.nudgeId);
+    } else if (notif.meta?.matchId && onOpenMatch) {
       onOpenMatch(notif.meta.matchId);
     }
   };

@@ -47,6 +47,7 @@ const PublicProfileScreen = lazy(() => import("./components/PublicProfileScreen"
 const FriendConnectScreen = lazy(() => import("./components/FriendConnectScreen").then(m => ({ default: m.FriendConnectScreen })));
 const MatchmakerRewardScreen = lazy(() => import("./components/MatchmakerRewardScreen").then(m => ({ default: m.MatchmakerRewardScreen })));
 const NotificationScreen = lazy(() => import("./components/NotificationScreen").then(m => ({ default: m.NotificationScreen })));
+const ReceivedNudgesScreen = lazy(() => import("./components/ReceivedNudgesScreen").then(m => ({ default: m.ReceivedNudgesScreen })));
 const LeagueScreen = lazy(() => import("./components/LeagueScreen").then(m => ({ default: m.LeagueScreen })));
 const AiHubScreen = lazy(() => import("./components/AiHubScreen").then(m => ({ default: m.AiHubScreen })));
 const PhotoVerifyScreen = lazy(() => import("./components/PhotoVerifyScreen").then(m => ({ default: m.PhotoVerifyScreen })));
@@ -91,6 +92,7 @@ type Screen =
   | "profileDetail"
   | "mainFeed"
   | "introductionHistory"
+  | "receivedNudges"
   | "connectorDashboard"
   | "myPage"
   | "publicProfile"
@@ -1125,6 +1127,22 @@ export default function App() {
             setProfileDetailFrom("introductionHistory");
             setCurrentScreen("profileDetail");
           }}
+          onNavigateToReceivedNudges={() => setCurrentScreen("receivedNudges")}
+        />
+      )}
+
+      {currentScreen === "receivedNudges" && (
+        <ReceivedNudgesScreen
+          onBack={() => setCurrentScreen("introductionHistory")}
+          onViewProfile={(userId) => {
+            // 연결 제안 상대 확인 — 공통 지인이 이어준 관계라 무료 열람(게이트 없음)
+            setSelectedUserId(userId);
+            setSelectedMutualFriends([]);
+            setSelectedDegree(0);
+            setSelectedViewCost(0);
+            setProfileDetailFrom("receivedNudges");
+            setCurrentScreen("profileDetail");
+          }}
         />
       )}
 
@@ -1220,6 +1238,7 @@ export default function App() {
             // 실제 관계 진행은 인연 탭에서 관리 (matchDetail 스텁은 제거됨)
             setCurrentScreen("introductionHistory");
           }}
+          onOpenNudge={() => setCurrentScreen("receivedNudges")}
         />
       )}
 

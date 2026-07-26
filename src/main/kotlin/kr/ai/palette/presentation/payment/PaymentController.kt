@@ -36,6 +36,13 @@ data class ProfileViewCostResponse(
     val canView: Boolean,
     /** ADR 0045 — true 면 트라이얼로 무료 unlock 가능 (잔액 차감 X). */
     val trialFree: Boolean = false,
+    /**
+     * 소개 요청 1회 비용(물감). 베타([BetaPolicy.freeUnlock]) 또는 무료 소개 트라이얼(ADR 0045)이면 0.
+     *
+     * 열람 비용과 달리 대상자별로 달라지지 않지만, 소개 요청 UI가 이 응답만 조회하므로 함께 내려준다.
+     * 프론트가 이 값 없이 가격을 하드코딩하면 베타 기간에 "무료인데 10,000원 청구" 오표기가 발생한다.
+     */
+    val introRequestCost: Int = PointPrice.INTRO_REQUEST,
     /** 열람 전 궁금증 유발용 색 궁합 teaser (둘 다 색이 있을 때만). 실제 색 궁합 룰 기반. */
     val teaser: CompatTeaser? = null,
 )
@@ -144,6 +151,14 @@ class PaymentController(
         // ADR 0045 — 트라이얼 활성 + 일 캡 미달 시 무료 unlock 가능
         val trialFree = !isAlreadyPaid && cost > 0 && billingService.canUseFreeView(myIdStr)
 
+        // 소개 요청 비용 — MatchmakingController.createMatchmakingRequest 의 차감 조건과 동일하게 계산.
+        // (베타 무료 스킵 → 무료 트라이얼 우선 소진 → 잔액 차감)
+        val introRequestCost = when {
+            betaPolicy.freeUnlock -> 0
+            billingService.canUseFreeIntroRequest(myIdStr) -> 0
+            else -> PointPrice.INTRO_REQUEST
+        }
+
         // 열람 전 색 궁합 teaser (궁금증 유발) — viewer·target 색이 모두 있을 때만
         val teaser = buildCompatTeaser(
             profileRepository.findByUserId(myId)?.colorType,
@@ -158,6 +173,7 @@ class PaymentController(
                 isAlreadyPaid = isAlreadyPaid,
                 canView = cost == 0 || isAlreadyPaid || trialFree,
                 trialFree = trialFree,
+                introRequestCost = introRequestCost,
                 teaser = teaser,
             )
         )
