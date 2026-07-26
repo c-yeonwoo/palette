@@ -55,7 +55,7 @@ object TrialPolicy {
 /**
  * 잔액 (P) 관리 + 차감 + 충전 + 옵셔널 팁. ADR 0042 (단일 잔액 모델).
  *
- * 모든 결제는 단일 잔액에서 처리. 1P = 10원.
+ * 모든 결제는 단일 잔액에서 처리. 1P = 100원 ([PointPrice.WON_PER_POINT]).
  * 소비 순서: bonus → paid (사용자에 유리).
  *
  * SoT: domain/billing/Ticket.kt (PointPrice·PointBundleCatalog).
@@ -101,7 +101,7 @@ class BillingService(
      * 보너스 잔액 지급 (가입 환영 / 친구 가입 / 마일스톤 등). ADR 0042.
      * 만료일은 기존 vs 새 만료일 중 늦은 쪽으로 갱신.
      *
-     * @param points  지급 P (1P = 10원)
+     * @param points  지급 P (1P = 100원 — [PointPrice.WON_PER_POINT])
      * @param validDays 만료까지 일수. null = 무기한 (마일스톤 등)
      */
     fun grantBonus(

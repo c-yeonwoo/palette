@@ -26,7 +26,7 @@ Palette는 지인 네트워크 기반의 신뢰할 수 있는 주선 데이팅 �
    - 건별 과금으로 신중한 선택 유도
 
 3. **의미있는 관계 (Create Masterpiece)**
-   - 주선자 인센티브 시스템 (레벨별 30-50% 커미션)
+   - 주선자 인센티브 (등급 Lv.1–5 · 성사 시 폐쇄형 크레딧 30 물감)
    - 매칭 후 10일 쿨타임으로 집중 유도
    - 사회적 책임감 기반 관계 형성
 
@@ -267,11 +267,10 @@ frontend/
 
 #### Matchmaker Aggregate
 - **Matchmaker**: Matchmaking activity and rewards
-  - Level system (1-5) based on successful matches
-  - Commission rate: 30% (Lv.1) → 50% (Lv.5)
+  - Level system (1-5) based on successful matches — **SoT**: `domain/matchmaker/MatchmakerLevel.kt` / FE `frontend/src/lib/matchmakerLevels.ts`
+  - Commission rate (등급 메타, 표시·향후 분배): 15% (Lv.1) → 40% (Lv.5). **현재 성사 적립에는 미적용** (ADR 0064)
   - Statistics: total requests, approvals, rejections, successes, failures
-  - Points system: total, withdrawn, pending
-  - Success reward: 1,500 points per successful match
+  - Success credit (as-is): **고정 30 물감** 보너스 (`MatchmakingService.MATCH_SUCCESS_CREDIT_POINTS`) — 출금 불가·앱 내 재사용만. `1 물감 = 100원` SoT는 `domain/billing/Ticket.kt` (`PointPrice.WON_PER_POINT`)
 
 ### Key Dependencies
 
@@ -318,12 +317,13 @@ The application includes both OAuth2 Authorization Server and OAuth2 Client capa
 ### Matchmaking Flow (Phase 2)
 
 1. **Network Building**: Users connect via phone contacts or invite codes
-2. **Profile Browsing**:
-   - 1촌 (direct friends): Free
-   - 2촌 (friends of friends): 3,000원
-   - 3촌 (further): 5,000원
-3. **Matchmaking Request**: Requester → Matchmaker approval → Receiver approval
-4. **Match Success**: Contact exchange + matchmaker reward (30-50% commission)
+2. **Profile Browsing** (SoT: `PointPrice` in `domain/billing/Ticket.kt`, `1 물감 = 100원`):
+ - 1촌 (direct friends): Free
+ - 2촌 (friends of friends): 20 물감 (2,000원)
+ - 3촌 (further): 30 물감 (3,000원)
+ - 베타: `BetaPolicy.freeUnlock` 이면 열람·소개 요청 차감 없음
+3. **Matchmaking Request**: Requester → Matchmaker approval → Receiver approval (소개 요청 100 물감 / 베타 무료)
+4. **Match Success**: Contact exchange + matchmaker **closed credit 30 물감** (커미션 % 분배 아님)
 5. **Cooldown**: 10 days before next match request
 
 ### Trust Score Calculation
@@ -341,14 +341,24 @@ The application includes both OAuth2 Authorization Server and OAuth2 Client capa
   - -15: Unclear face
 - Tiers: Bronze (0-40), Silver (41-70), Gold (71-100)
 
-### Commission Structure
+### Matchmaker Level & Reward (SoT)
 
-Matchmaker levels and commission rates:
-- Lv.1 (0-2 matches): 30%
-- Lv.2 (3-5 matches): 35%
-- Lv.3 (6-10 matches): 40%
-- Lv.4 (11-20 matches): 45%
-- Lv.5 (21+ matches): 50%
+코드가 문서보다 앞선다. 수치를 바꿀 때는 아래 파일만 수정하고 이 절을 따라 고친다.
+
+| 항목 | SoT |
+|---|---|
+| 등급 구간 · commissionRate | `MatchmakerLevel.kt` / `frontend/src/lib/matchmakerLevels.ts` |
+| 성사 크레딧 액수 | `MatchmakingService.MATCH_SUCCESS_CREDIT_POINTS` (=30) |
+| 물감↔원 | `PointPrice.WON_PER_POINT` (=100) |
+
+현재 등급 (성사 누계 → 분배율 메타):
+- Lv.1 브론즈 (0–14): 15%
+- Lv.2 실버 (15–39): 20%
+- Lv.3 골드 (40–69): 25%
+- Lv.4 플래티넘 (70–149): 30%
+- Lv.5 다이아몬드 (150+): 40%
+
+**as-is 지급**: 성사 시 등급과 무관하게 **30 물감** 보너스. commissionRate는 UI·향후 모델용.
 
 ## API Design Principles
 
