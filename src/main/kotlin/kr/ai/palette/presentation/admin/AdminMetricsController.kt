@@ -1,5 +1,6 @@
 package kr.ai.palette.presentation.admin
 
+import kr.ai.palette.application.admin.MatchmakerFunnelMetrics
 import kr.ai.palette.persistence.billing.AdminBillingGrantJpaRepository
 import kr.ai.palette.persistence.billing.UserTicketBalanceJpaRepository
 import kr.ai.palette.persistence.feed.CardOpenJpaRepository
@@ -109,6 +110,32 @@ class AdminMetricsController(
             mapOf("stage" to "matched", "label" to "성사", "count" to matchedRequesters, "convFromPrev" to conv(matchedRequesters, introRequesters)),
         )
 
+        // ── 주선자 측 퍼널 (요청 건수) ─────────────────────────────────────────
+        // 요청자 activationFunnel 과 축이 다름. Palette Pick direct 제외.
+        // "열람"은 이벤트가 없어 viewTracked=false.
+        fun toInstant(ldt: java.time.LocalDateTime?): Instant? =
+            ldt?.atZone(zone)?.toInstant()
+        val matchmakerFunnel = MatchmakerFunnelMetrics.compute(
+            matches.map {
+                MatchmakerFunnelMetrics.RequestRow(
+                    requesterId = it.requesterId,
+                    matchmakerId = it.matchmakerId,
+                    status = it.status,
+                    matchmakerApproved = it.matchmakerApproved,
+                    targetAccepted = it.targetAccepted,
+                    createdAt = toInstant(it.createdAt),
+                    updatedAt = toInstant(it.updatedAt),
+                )
+            },
+            weekStart,
+        )
+
+        // H3 보조 — 적립 크레딧이 남아 있는지만 (소비율은 원장 없어 미측정)
+        val usersWithBonus = balances.count { it.bonusPoints > 0 }
+        val totalBonusPoints = balances.sumOf { it.bonusPoints }
+        val usersWithPaid = balances.count { it.paidPoints > 0 }
+        val totalPaidPoints = balances.sumOf { it.paidPoints }
+
         return ResponseEntity.ok(
             mapOf(
                 "users" to mapOf(
@@ -155,6 +182,25 @@ class AdminMetricsController(
                     "total" to totalBlocks,
                 ),
                 "activationFunnel" to funnel,
+                "matchmakerFunnel" to matchmakerFunnel.funnel.map {
+                    mapOf(
+                        "stage" to it.stage,
+                        "label" to it.label,
+                        "count" to it.count,
+                        "convFromPrev" to it.convFromPrev,
+                    )
+                },
+                "matchmakerQueue" to matchmakerFunnel.queue,
+                "matchmakerKpis" to matchmakerFunnel.kpis + mapOf(
+                    "viewTracked" to matchmakerFunnel.viewTracked,
+                ),
+                "creditSnapshot" to mapOf(
+                    "usersWithBonus" to usersWithBonus,
+                    "totalBonusPoints" to totalBonusPoints,
+                    "usersWithPaid" to usersWithPaid,
+                    "totalPaidPoints" to totalPaidPoints,
+                    "note" to "소비·만료 이력은 원장 부재로 미측정. 잔액 스냅샷만.",
+                ),
                 "generatedAt" to now.toString(),
             )
         )
