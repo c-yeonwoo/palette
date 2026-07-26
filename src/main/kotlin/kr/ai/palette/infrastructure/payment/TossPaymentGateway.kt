@@ -70,28 +70,7 @@ class TossPaymentGateway(
                 .retrieve()
                 .body(TossConfirmResponse::class.java)
 
-            when {
-                response == null -> PaymentGatewayResult.Failure("Toss 응답 없음")
-                response.status != "DONE" -> {
-                    logger.warn("[TOSS] 결제 상태 비정상 status={} orderId={}", response.status, orderId)
-                    PaymentGatewayResult.Failure("결제 상태 비정상: ${response.status}")
-                }
-                response.totalAmount != expectedAmount -> {
-                    // 위변조 방지 — 응답 금액 ≠ 백엔드가 인지한 금액
-                    logger.error(
-                        "[TOSS] 금액 불일치 expected={} actual={} orderId={}",
-                        expectedAmount, response.totalAmount, orderId,
-                    )
-                    PaymentGatewayResult.Failure("금액 불일치 (위변조 의심)")
-                }
-                else -> {
-                    logger.info(
-                        "[TOSS] 승인 OK paymentKey={} orderId={} amount={}",
-                        paymentKey, orderId, response.totalAmount,
-                    )
-                    PaymentGatewayResult.Success(paymentKey)
-                }
-            }
+            TossConfirmGuard.evaluate(response, expectedAmount, orderId, logger)
         } catch (e: RestClientException) {
             logger.error("[TOSS] 승인 실패 orderId={} err={}", orderId, e.message)
             PaymentGatewayResult.Failure("Toss 결제 승인 실패: ${e.message}")
@@ -99,10 +78,43 @@ class TossPaymentGateway(
     }
 }
 
-private data class TossConfirmResponse(
+/**
+ * Toss confirm 응답의 상태·금액 검증 — HTTP 와 분리해 단위 테스트 가능.
+ * status≠DONE / totalAmount 불일치(위변조)를 여기서 거부한다.
+ */
+internal object TossConfirmGuard {
+    fun evaluate(
+        response: TossConfirmResponse?,
+        expectedAmount: Int,
+        orderId: String,
+        logger: org.slf4j.Logger = LoggerFactory.getLogger(TossConfirmGuard::class.java),
+    ): PaymentGatewayResult = when {
+        response == null -> PaymentGatewayResult.Failure("Toss 응답 없음")
+        response.status != "DONE" -> {
+            logger.warn("[TOSS] 결제 상태 비정상 status={} orderId={}", response.status, orderId)
+            PaymentGatewayResult.Failure("결제 상태 비정상: ${response.status}")
+        }
+        response.totalAmount != expectedAmount -> {
+            logger.error(
+                "[TOSS] 금액 불일치 expected={} actual={} orderId={}",
+                expectedAmount, response.totalAmount, orderId,
+            )
+            PaymentGatewayResult.Failure("금액 불일치 (위변조 의심)")
+        }
+        else -> {
+            logger.info(
+                "[TOSS] 승인 OK paymentKey={} orderId={} amount={}",
+                response.paymentKey, orderId, response.totalAmount,
+            )
+            PaymentGatewayResult.Success(response.paymentKey)
+        }
+    }
+}
+
+internal data class TossConfirmResponse(
     val paymentKey: String,
     val orderId: String,
     val status: String,
     val totalAmount: Int,
-    val method: String?,
+    val method: String? = null,
 )
