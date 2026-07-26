@@ -40,20 +40,20 @@ data class Matchmaker(
     }
 
     /**
-     * 매칭 성사 처리. ADR 0044 — 소개요청 분배 모델로 통합.
+     * 매칭 성사 처리 — 등급·통계만 갱신.
      *
-     * 보상은 [PointPrice.INTRO_REQUEST] × **현재 등급의** [MatchmakerLevel.commissionRate] 로 계산:
-     *   - Lv.1 (15%): 15 물감
-     *   - Lv.5 (40%): 40 물감
+     * 물감 보상은 이 메서드가 아니라 application 레이어가 성사 시
+     * **고정 30 물감** 보너스로 지급한다 (`MatchmakingService.MATCH_SUCCESS_CREDIT_POINTS`).
+     * [MatchmakerLevel.commissionRate] 는 등급 메타(표시·향후 분배 모델)이며
+     * 현재 성사 적립액에 곱하지 않는다 (ADR 0064 무현금 — earnings 휴면).
      *
-     * **등급 승급 시점**: 보상은 "현재 등급" 기준으로 먼저 적립한 뒤 등급 갱신.
-     * (다이아 막 도달한 매칭은 Lv.4 보상으로 산정 — 다음 매칭부터 Lv.5)
+     * **등급 승급 시점**: 이번 성사를 stats 에 반영한 뒤 등급을 재계산한다.
      */
     fun recordMatchSuccess(): Matchmaker {
         val newStats = stats.incrementSuccess()
         val newLevel = MatchmakerLevel.calculateLevel(newStats)
         // 무현금 모델 (ADR 0064): 금전 분배 비활성 — 등급·명예(stats/level)만 반영.
-        // earnings 도메인은 휴면 보존, 적립만 중단.
+        // earnings 도메인은 휴면 보존, 적립만 중단. 폐쇄형 크레딧은 MatchmakingService 경로.
         return copy(
             stats = newStats,
             level = newLevel,

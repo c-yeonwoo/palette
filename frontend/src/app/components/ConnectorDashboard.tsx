@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { api } from "../../lib/api/apiClient";
 import { MessageModal } from "./MessageModal";
 import { getCompatibilityDeterministic, COLOR_META, type ColorType } from "../../lib/colorCompatibility";
-import { tierFor, nextTier } from "../../lib/matchmakerLevels";
+import { tierFor, nextTier, MATCH_SUCCESS_CREDIT_PAINTS, WON_PER_PAINT } from "../../lib/matchmakerLevels";
 import { MATCHMAKER_CASH_ENABLED } from "../../lib/matchmakerRewardMode";
 
 interface MatchmakerData {
@@ -306,7 +306,7 @@ export function ConnectorDashboard({ onBack, onNavigateToReward, onNavigateToFri
             onClick={() => onNavigateToReward?.()}
             disabled={!onNavigateToReward}
             className="flex-shrink-0 w-full border-b border-border text-left transition-colors enabled:hover:brightness-[0.98] disabled:cursor-default"
-            aria-label="등급 & 포인트"
+            aria-label={`등급 및 보상 — 성사당 ${MATCH_SUCCESS_CREDIT_PAINTS} 물감`}
             style={{
               backgroundImage: `linear-gradient(135deg, ${tier.color}1A 0%, ${tier.color}08 60%, transparent 100%)`,
             }}
@@ -711,7 +711,14 @@ function RequestCard({
         ) : (
           <div className="bg-primary/5 border-b border-primary/10 px-4 py-3 flex items-center gap-2">
             <Award className="w-5 h-5 text-primary/60 shrink-0" />
-            <p className="text-xs text-muted-foreground">성사되면 <span className="font-semibold text-primary">주선자 등급</span>이 올라가고 신뢰가 쌓여요</p>
+            <p className="text-xs text-muted-foreground leading-snug">
+              성사되면{" "}
+              <span className="font-semibold text-primary tabular-nums">
+                {MATCH_SUCCESS_CREDIT_PAINTS} 물감
+              </span>
+              {" "}(약 {(MATCH_SUCCESS_CREDIT_PAINTS * WON_PER_PAINT).toLocaleString("ko-KR")}원 상당)과
+              등급이 쌓여요 · 출금은 안 돼요
+            </p>
           </div>
         )}
 

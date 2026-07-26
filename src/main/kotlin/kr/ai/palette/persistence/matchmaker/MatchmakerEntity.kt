@@ -35,7 +35,7 @@ class MatchmakerEntity(
     var level: Int = 1,
 
     @Column(name = "commission_rate", nullable = false)
-    var commissionRate: Double = 0.30,
+    var commissionRate: Double = 0.15,  // MatchmakerLevel.initial() 과 동기 — Lv.1 = 15%
 
     // Earnings fields
     @Column(name = "total_points", nullable = false)

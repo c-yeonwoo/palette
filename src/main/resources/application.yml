@@ -90,13 +90,14 @@ app:
   # 정식 출시 시 BETA_FREE_UNLOCK=false 로 끄면 PointPrice 단가대로 정상 과금.
   beta:
     free-unlock: ${BETA_FREE_UNLOCK:true}
-  # 주선자 출금 어뷰징 방지 (ADR 0023) — holding 기간 + 한도 + 신규계정 cooldown
+  # 주선자 출금 어뷰징 방지 (ADR 0023/0044) — 단위는 전부 물감(P). 1 물감 = 100원 (PointPrice.WON_PER_POINT).
+  # 예: min-amount 50 = 5,000원. 예전에 원화 숫자를 넣어 100배 어긋나던 기본값을 물감으로 정정.
   withdrawal:
     holding-days: ${WITHDRAWAL_HOLDING_DAYS:14}
-    min-amount: ${WITHDRAWAL_MIN_AMOUNT:5000}
-    daily-limit: ${WITHDRAWAL_DAILY_LIMIT:200000}
-    monthly-limit: ${WITHDRAWAL_MONTHLY_LIMIT:1000000}
-    account-min-age-days: ${WITHDRAWAL_ACCOUNT_MIN_AGE_DAYS:7}
+    min-amount: ${WITHDRAWAL_MIN_AMOUNT:50}                 # 물감 — 50P = 5,000원
+    daily-limit: ${WITHDRAWAL_DAILY_LIMIT:2000}             # 물감 — 2,000P = 200,000원
+    monthly-limit: ${WITHDRAWAL_MONTHLY_LIMIT:10000}        # 물감 — 10,000P = 1,000,000원
+    account-min-age-days: ${WITHDRAWAL_ACCOUNT_MIN_AGE_DAYS:30}  # ADR 0045 cooling
 
 # AWS S3 Configuration
 aws:
