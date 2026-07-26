@@ -12,6 +12,48 @@ env:
   OWNER: c-yeonwoo
 
 jobs:
+  # ── 0. Verify — 배포 게이트 ──────────────────────────────────────────────────
+  # ci.yml 과 이 워크플로는 둘 다 push:main 에 독립적으로 반응하므로, 이 job 이 없으면
+  # 테스트가 실패해도 배포가 진행된다. build-push 와 병렬로 돌아 소요 시간은 늘지 않고,
+  # deploy 만 이 job 의 성공을 기다린다.
+  verify:
+    name: Verify (tests must pass to deploy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+          cache: gradle
+
+      - name: Backend tests
+        run: SPRING_PROFILES_ACTIVE=test ./gradlew test --no-daemon
+        env:
+          JWT_SECRET: ci-test-secret-min-256-bits-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+          KAKAO_CLIENT_ID: test-kakao-id
+          KAKAO_CLIENT_SECRET: test-kakao-secret
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend tests
+        working-directory: frontend
+        run: npm ci && npm test
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-gate-test-report
+          path: build/reports/tests/test/
+
   # ── 1. Build & push images ───────────────────────────────────────────────────
   build-push:
     name: Build & Push Images
@@ -81,7 +123,7 @@ jobs:
   deploy:
     name: Deploy to Prod
     runs-on: ubuntu-latest
-    needs: build-push
+    needs: [verify, build-push]
     environment: prod          # GitHub Environment — 수동 승인(protection rule) 설정 권장
 
     steps:
@@ -114,12 +156,95 @@ jobs:
             sed -i '/^IMAGE_TAG=/d' .env
             echo "IMAGE_TAG=${{ needs.build-push.outputs.tag }}" >> .env
 
-            # 3. pull + restart
+            # 3. 호스트 설정 파일을 이번 배포 커밋과 동기화
+            #    이 두 파일은 이미지가 아니라 호스트에 살고, server-init.sh 가 서버 구축 시
+            #    1회만 내려받는다. compose:88 의 bind mount 가 이미지에 구워진 conf 를 덮으므로,
+            #    이 단계가 없으면 레포의 nginx·compose 변경은 배포해도 영구히 반영되지 않는다.
+            RAW="https://raw.githubusercontent.com/c-yeonwoo/palette/${{ github.sha }}"
+            NGINX_CHANGED=0
+            for f in docker-compose.server.yml nginx-server.conf; do
+              curl -fsSL "$RAW/$f" -o "/tmp/$f.new"
+              if [ -f "$f" ] && diff -q "$f" "/tmp/$f.new" >/dev/null; then
+                echo "── $f — 변경 없음"
+                rm -f "/tmp/$f.new"
+                continue
+              fi
+              if [ -f "$f" ]; then
+                BAK="$f.bak.$(date +%Y%m%d%H%M%S)"
+                cp "$f" "$BAK"
+                echo "── $f — 변경 감지. 이전 파일 보존: $BAK"
+                diff -u "$f" "/tmp/$f.new" || true
+              else
+                echo "── $f — 신규 생성"
+              fi
+              mv "/tmp/$f.new" "$f"
+              if [ "$f" = "nginx-server.conf" ]; then NGINX_CHANGED=1; fi
+              # 백업 5개만 유지 — 디스크 부족 이력(#33) 재발 방지
+              ls -t "$f".bak.* 2>/dev/null | tail -n +6 | xargs -r rm -f || true
+            done
+
+            # 4. pull + restart
             docker compose -f docker-compose.server.yml pull
             docker compose -f docker-compose.server.yml up -d --remove-orphans
 
-            # 4. 배포 후에도 한번 더 prune — 직전 버전 이미지 정리
+            # 5. nginx 설정 유효성 확인 — 동기화한 conf 가 깨졌으면 여기서 배포를 실패시킨다.
+            #    실패 시 위 로그의 .bak 파일로 되돌린 뒤 up -d 하면 즉시 복구된다.
+            if ! docker compose -f docker-compose.server.yml exec -T frontend nginx -t; then
+              echo "nginx 설정 검증 실패 — 위 .bak 파일로 복구 필요"
+              exit 1
+            fi
+            if [ "$NGINX_CHANGED" = 1 ]; then
+              docker compose -f docker-compose.server.yml exec -T frontend nginx -s reload || true
+            fi
+
+            # 6. 배포 후에도 한번 더 prune — 직전 버전 이미지 정리
             docker image prune -af 2>&1 | tail -2 || true
+
+      # 배포가 실제로 반영됐는지 공개 경로로 확인한다. nginx 프록시를 통과하는 경로여야
+      # 의미가 있다 — PR #140 의 health 프록시가 prod 에 없던 것을 아무도 모른 이유가
+      # 바로 이 단계의 부재였다.
+      - name: Smoke check
+        run: |
+          set -u
+          BASE="https://www.palette.ai.kr"
+
+          # (1) API 가 살아났는지 — /health 는 구버전 conf 에도 있어 conf 반영 여부와 무관하다.
+          ok=0
+          for i in $(seq 1 30); do
+            body=$(curl -fsS --max-time 10 "$BASE/health" 2>/dev/null || true)
+            case "$body" in
+              *'"status":"UP"'*) echo "API UP (시도 ${i}회)"; ok=1; break ;;
+            esac
+            echo "  API 기동 대기… ${i}/30"
+            sleep 10
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::API 가 기동하지 않음. /health 마지막 응답: ${body:-(빈 응답)}"
+            exit 1
+          fi
+
+          # (2) 이번 배포의 nginx conf 가 실제로 적용됐는지. /actuator/health 프록시는
+          #     PR #140 에서 추가됐고, 드리프트 상태에서는 SPA index.html 이 돌아온다.
+          body=$(curl -fsS --max-time 10 "$BASE/actuator/health" 2>/dev/null || true)
+          case "$body" in
+            *'"status":"UP"'*) echo "nginx conf 반영 확인 — /actuator/health 프록시 동작" ;;
+            *'<!DOCTYPE html'*|*'<html'*)
+              echo "::error::/actuator/health 가 SPA HTML 을 반환 — 호스트 nginx conf 가 반영되지 않았습니다. 배포 로그의 설정 동기화 단계를 확인하세요."
+              exit 1
+              ;;
+            *)
+              echo "::error::/actuator/health 예상 밖 응답: ${body:-(빈 응답)}"
+              exit 1
+              ;;
+          esac
+
+          # (3) SPA 자체가 서빙되는지
+          code=$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/" || echo "000")
+          if [ "$code" != 200 ]; then
+            echo "::error::SPA 루트가 $code 를 반환"
+            exit 1
+          fi
+          echo "SPA 루트 200 — 배포 반영 확인"
 
       # 실패 시 API 컨테이너 로그 덤프 — healthcheck unhealthy 시 원인 파악 (#34 후속)
       - name: Dump container logs on failure
