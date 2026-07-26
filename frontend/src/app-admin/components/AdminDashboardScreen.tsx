@@ -32,6 +32,30 @@ interface MetricsResponse {
   };
   blocks?: { total: number };
   activationFunnel?: { stage: string; label: string; count: number; convFromPrev: number }[];
+  matchmakerFunnel?: { stage: string; label: string; count: number; convFromPrev: number }[];
+  matchmakerQueue?: {
+    pendingMatchmaker: number;
+    rejectedByMatchmaker: number;
+    pendingTarget: number;
+    rejectedByTarget: number;
+  };
+  matchmakerKpis?: {
+    activeMatchmakersTotal: number;
+    activeMatchmakersLast7d: number;
+    responseRate: number | null;
+    approvalRate: number | null;
+    successRateOfReached: number | null;
+    humanRequestsTotal: number;
+    directPickExcluded: number;
+    viewTracked: boolean;
+  };
+  creditSnapshot?: {
+    usersWithBonus: number;
+    totalBonusPoints: number;
+    usersWithPaid: number;
+    totalPaidPoints: number;
+    note?: string;
+  };
   generatedAt: string;
 }
 
@@ -209,31 +233,88 @@ export function AdminDashboardScreen({ admin, onNavigate }: Props) {
 
         {metrics?.activationFunnel && metrics.activationFunnel.length > 0 && (
           <section>
-            <h3 className="text-sm font-bold text-foreground mb-1">활성화 퍼널 (누적)</h3>
-            <p className="text-xs text-muted-foreground mb-2.5">가입 → 색 완성 → 팔레트픽 열람 → 소개 요청 → 성사. 단계별 <strong>누적 유니크 유저 수</strong>(엄격한 순차 코호트 아님 — 소개 요청은 지인 피드에서도 발생해 직전比 100% 초과 가능). 웨지가 어디서 새는지 관측.</p>
-            <div className="rounded-xl border border-border bg-card divide-y divide-border">
-              {metrics.activationFunnel.map((s, i) => {
-                const top = metrics.activationFunnel![0].count || 1;
-                const widthPct = Math.max(4, Math.round((s.count / top) * 100));
-                return (
-                  <div key={s.stage} className="px-4 py-3">
-                    <div className="flex items-baseline justify-between mb-1.5">
-                      <span className="text-sm font-medium text-foreground">{i + 1}. {s.label}</span>
-                      <span className="text-sm">
-                        <span className="font-bold text-foreground">{s.count.toLocaleString()}</span>
-                        {i > 0 && (
-                          <span className={`ml-2 text-xs ${s.convFromPrev < 0.3 ? "text-rose-500" : "text-muted-foreground"}`}>
-                            직전比 {Math.round(s.convFromPrev * 100)}%
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                      <div className="h-full rounded-full bg-brand" style={{ width: `${widthPct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
+            <h3 className="text-sm font-bold text-foreground mb-1">활성화 퍼널 (요청자 · 누적)</h3>
+            <p className="text-xs text-muted-foreground mb-2.5">가입 → 색 완성 → 팔레트픽 열람 → 소개 요청 → 성사. 단계별 <strong>누적 유니크 유저 수</strong>(엄격한 순차 코호트 아님 — 소개 요청은 지인 피드에서도 발생해 직전比 100% 초과 가능).</p>
+            <FunnelBars stages={metrics.activationFunnel} barClass="bg-brand" />
+          </section>
+        )}
+
+        {metrics?.matchmakerFunnel && metrics.matchmakerFunnel.length > 0 && (
+          <section>
+            <h3 className="text-sm font-bold text-foreground mb-1">주선자 퍼널 (요청 건수)</h3>
+            <p className="text-xs text-muted-foreground mb-2.5">
+              인간 주선자에게 도착한 요청만. Palette Pick direct 제외.
+              열람 이벤트는 없어 &quot;열어봄&quot; 단계는 추적하지 않음.
+            </p>
+            <FunnelBars stages={metrics.matchmakerFunnel} barClass="bg-violet-500" />
+            {metrics.matchmakerKpis && (
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3">
+                <MetricCard
+                  label="활동 주선자"
+                  today={metrics.matchmakerKpis.activeMatchmakersTotal}
+                  note={`7일 ${metrics.matchmakerKpis.activeMatchmakersLast7d}명 · 요청 ≥1건`}
+                  loading={false}
+                />
+                <MetricCard
+                  label="응답률"
+                  today={pctOrDash(metrics.matchmakerKpis.responseRate)}
+                  note="주선자 응답 / 도달"
+                  loading={false}
+                />
+                <MetricCard
+                  label="승인률"
+                  today={pctOrDash(metrics.matchmakerKpis.approvalRate)}
+                  note="승인 / (승인+거절)"
+                  loading={false}
+                />
+                <MetricCard
+                  label="도달→성사"
+                  today={pctOrDash(metrics.matchmakerKpis.successRateOfReached)}
+                  note={`인간 요청 ${metrics.matchmakerKpis.humanRequestsTotal} · Pick제외 ${metrics.matchmakerKpis.directPickExcluded}`}
+                  loading={false}
+                />
+              </div>
+            )}
+            {metrics.matchmakerQueue && (
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3">
+                <MetricCard
+                  label="주선자 대기"
+                  today={metrics.matchmakerQueue.pendingMatchmaker}
+                  accent={metrics.matchmakerQueue.pendingMatchmaker > 0 ? "amber" : undefined}
+                  note="PENDING"
+                  loading={false}
+                />
+                <MetricCard
+                  label="주선자 거절"
+                  today={metrics.matchmakerQueue.rejectedByMatchmaker}
+                  loading={false}
+                />
+                <MetricCard
+                  label="수신자 대기"
+                  today={metrics.matchmakerQueue.pendingTarget}
+                  loading={false}
+                />
+                <MetricCard
+                  label="수신자 거절"
+                  today={metrics.matchmakerQueue.rejectedByTarget}
+                  loading={false}
+                />
+              </div>
+            )}
+          </section>
+        )}
+
+        {metrics?.creditSnapshot && (
+          <section>
+            <h3 className="text-sm font-bold text-foreground mb-1">크레딧 잔액 스냅샷</h3>
+            <p className="text-xs text-muted-foreground mb-2.5">
+              {metrics.creditSnapshot.note ?? "잔액 합계만. 소비율은 원장 부재로 미측정."}
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <MetricCard label="보너스 보유 유저" today={metrics.creditSnapshot.usersWithBonus} loading={false} />
+              <MetricCard label="보너스 물감 합" today={metrics.creditSnapshot.totalBonusPoints} loading={false} />
+              <MetricCard label="유료 보유 유저" today={metrics.creditSnapshot.usersWithPaid} loading={false} />
+              <MetricCard label="유료 물감 합" today={metrics.creditSnapshot.totalPaidPoints} loading={false} />
             </div>
           </section>
         )}
@@ -242,11 +323,51 @@ export function AdminDashboardScreen({ admin, onNavigate }: Props) {
   );
 }
 
+function pctOrDash(rate: number | null | undefined): string {
+  if (rate == null) return "—";
+  return `${Math.round(rate * 100)}%`;
+}
+
+function FunnelBars({
+  stages,
+  barClass,
+}: {
+  stages: { stage: string; label: string; count: number; convFromPrev: number }[];
+  barClass: string;
+}) {
+  const top = stages[0]?.count || 1;
+  return (
+    <div className="rounded-xl border border-border bg-card divide-y divide-border">
+      {stages.map((s, i) => {
+        const widthPct = Math.max(4, Math.round((s.count / top) * 100));
+        return (
+          <div key={s.stage} className="px-4 py-3">
+            <div className="flex items-baseline justify-between mb-1.5">
+              <span className="text-sm font-medium text-foreground">{i + 1}. {s.label}</span>
+              <span className="text-sm">
+                <span className="font-bold text-foreground">{s.count.toLocaleString()}</span>
+                {i > 0 && (
+                  <span className={`ml-2 text-xs ${s.convFromPrev < 0.3 ? "text-rose-500" : "text-muted-foreground"}`}>
+                    직전比 {Math.round(s.convFromPrev * 100)}%
+                  </span>
+                )}
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+              <div className={`h-full rounded-full ${barClass}`} style={{ width: `${widthPct}%` }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function MetricCard({
   label, today, last7d, total, suffix, note, accent, loading,
 }: {
   label: string;
-  today?: number;
+  today?: number | string;
   last7d?: number;
   total?: number;
   suffix?: string;
@@ -255,6 +376,8 @@ function MetricCard({
   loading: boolean;
 }) {
   const bg = accent === "amber" ? "bg-amber-50 border-amber-200" : "bg-card border-border";
+  const todayLabel =
+    today == null ? "—" : typeof today === "number" ? today.toLocaleString() : today;
   return (
     <div className={`rounded-2xl border p-4 ${bg}`}>
       <p className="text-[11px] text-muted-foreground mb-1">{label}</p>
@@ -263,7 +386,7 @@ function MetricCard({
       ) : (
         <>
           <p className="text-2xl font-bold tabular-nums text-foreground">
-            {today != null ? today.toLocaleString() : "—"}
+            {todayLabel}
             {suffix && <span className="text-xs font-medium text-muted-foreground">{suffix}</span>}
           </p>
           <p className="text-[11px] text-muted-foreground mt-1.5">
