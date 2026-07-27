@@ -85,6 +85,8 @@ const TYPE_MAP: Record<string, { category: NotificationCategory; action: Notific
   MATCH_REJECTED:           { category: "match",      action: "match_rejected" },
   MATCH_COMPLETED:          { category: "match",      action: "match_completed" },
   MATCH_REJECTED_BY_TARGET: { category: "match",      action: "match_rejected" },
+  MATCH_EXPIRED:            { category: "match",      action: "match_rejected" },
+  MATCH_REMINDER:           { category: "matchmaker", action: "matchmaker_request" },
   FRIEND_REQUEST:           { category: "system",     action: "service_notice" },
   FRIEND_ACCEPTED:          { category: "system",     action: "service_notice" },
   NUDGE_PROPOSED:           { category: "match",      action: "match_received" },

@@ -10,6 +10,8 @@ interface MatchmakingRequestRepository {
     fun findByRequesterId(requesterId: UserId): List<MatchmakingRequest>
     fun findByRequesterIdAndStatus(requesterId: UserId, status: MatchmakingRequestStatus): List<MatchmakingRequest>
     fun existsByRequesterIdAndTargetUserId(requesterId: UserId, targetUserId: UserId): Boolean
+    /** PENDING / MATCHMAKER_APPROVED 등 진행 중 요청만 — 만료·거절 후 재요청 허용 */
+    fun existsActiveByRequesterIdAndTargetUserId(requesterId: UserId, targetUserId: UserId): Boolean
     fun findByRequesterIdAndTargetUserId(requesterId: UserId, targetUserId: UserId): MatchmakingRequest?
     /** Returns all requests where userId is either the requester or the target. */
     fun findByRequesterOrTarget(userId: UserId): List<MatchmakingRequest>

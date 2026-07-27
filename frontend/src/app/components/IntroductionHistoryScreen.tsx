@@ -812,6 +812,12 @@ function RequestTimeline({ request }: { request: MatchRequestWithRole }) {
           { label: "이번엔 인연이 닿지 않았어요", sub: "다음 인연을 찾아볼게요 🌿", state: "failed" },
         ];
       }
+      if (status === "EXPIRED") {
+        return [
+          step1,
+          { label: "응답 기한이 지났어요", sub: "물감이 차감됐다면 자동 환불됐어요", state: "failed" },
+        ];
+      }
       const step2: Step = palli
         ? { label: "팔리가 이어줬어요", state: "done" }
         : {
@@ -824,6 +830,9 @@ function RequestTimeline({ request }: { request: MatchRequestWithRole }) {
       }
       if (status === "REJECTED_BY_TARGET") {
         return [step1, step2, { label: "이번엔 인연이 닿지 않았어요", sub: "다음 인연을 찾아볼게요 🌿", state: "failed" }];
+      }
+      if (status === "EXPIRED") {
+        return [step1, step2, { label: "응답 기한이 지났어요", sub: "물감이 차감됐다면 자동 환불됐어요", state: "failed" }];
       }
       if (status === "COMPLETED") {
         return [step1, step2, { label: "매칭 성사! 🎉", sub: "연락처를 확인해보세요", state: "done" }];

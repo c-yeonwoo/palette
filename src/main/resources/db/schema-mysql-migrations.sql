@@ -269,6 +269,10 @@ ALTER TABLE matchmaking_requests ADD COLUMN admin_note TEXT;
 ALTER TABLE matchmaking_requests ADD COLUMN admin_last_updated_at DATETIME(6);
 ALTER TABLE matchmaking_requests ADD COLUMN admin_last_updated_by BINARY(16);
 
+-- matchmaking_requests — 차감 물감 기록 (거절·만료 환불). 기존 row 는 0.
+ALTER TABLE matchmaking_requests
+    ADD COLUMN points_charged INT NOT NULL DEFAULT 0;
+
 -- ── 15. 운영자 승인 게이팅 (ADR 0054) ──────────────────────────────────────
 -- users.status enum 에 PENDING_APPROVAL / REJECTED 추가. MODIFY 는 idempotent.
 -- 기존 row 는 ACTIVE 유지 (= 자동 승인). 신규 가입자만 프로필 완성 시 PENDING_APPROVAL.

@@ -1,17 +1,21 @@
 package kr.ai.palette.application.matchmaking
 
+import kr.ai.palette.application.billing.BillingService
+import kr.ai.palette.domain.billing.PointPrice
 import kr.ai.palette.domain.common.UserId
+import kr.ai.palette.domain.matchmaker.MatchmakerRepository
+import kr.ai.palette.domain.matchmaking.MatchmakingPolicy
 import kr.ai.palette.domain.matchmaking.MatchmakingRequest
 import kr.ai.palette.domain.matchmaking.MatchmakingRequestId
 import kr.ai.palette.domain.matchmaking.MatchmakingRequestRepository
-import kr.ai.palette.domain.matchmaker.MatchmakerRepository
+import kr.ai.palette.domain.matchmaking.MatchmakingRequestStatus
 import kr.ai.palette.domain.notification.PaletteEvent
 import kr.ai.palette.domain.user.UserRepository
-import kr.ai.palette.application.billing.BillingService
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDate
 
 @Service
 @Transactional
@@ -80,6 +84,7 @@ class MatchmakingService(
         val saved = matchmakingRequestRepository.save(rejected)
 
         updateMatchmakerStats(matchmakerId) { it.recordMatchRejection() }
+        refundIfCharged(saved)
 
         val matchmakerName = userRepository.findById(matchmakerId)?.privateInfo?.realName ?: "주선자"
         eventPublisher.publishEvent(
@@ -169,7 +174,11 @@ class MatchmakingService(
         val rejected = request.rejectByTarget(message)
         val saved = matchmakingRequestRepository.save(rejected)
 
-        updateMatchmakerStats(request.matchmakerId) { it.recordMatchFailure() }
+        // Pick placeholder(matchmakerId==requester)는 주선자 stats row 가 없을 수 있음
+        if (!request.isDirectPick()) {
+            updateMatchmakerStats(request.matchmakerId) { it.recordMatchFailure() }
+        }
+        refundIfCharged(saved)
 
         eventPublisher.publishEvent(
             PaletteEvent.MatchmakingRejectedByTarget(
@@ -179,6 +188,105 @@ class MatchmakingService(
         )
 
         return saved
+    }
+
+    /**
+     * 단계 TTL 초과 요청을 EXPIRED 로 만들고 차감분을 환불한다.
+     * @return 만료 처리된 건수
+     */
+    fun expireStaleRequests(today: LocalDate = LocalDate.now()): Int {
+        val deadline = today.minusDays(MatchmakingPolicy.STAGE_TTL_DAYS)
+        var count = 0
+
+        val pending = matchmakingRequestRepository.findByStatus(MatchmakingRequestStatus.PENDING)
+            .filter { !it.createdAt.toLocalDate().isAfter(deadline) }
+        for (req in pending) {
+            expireOne(req, stage = MatchmakingRequestStatus.PENDING.name)
+            count++
+        }
+
+        val awaitingTarget = matchmakingRequestRepository
+            .findByStatus(MatchmakingRequestStatus.MATCHMAKER_APPROVED)
+            .filter { !it.updatedAt.toLocalDate().isAfter(deadline) }
+        for (req in awaitingTarget) {
+            expireOne(req, stage = MatchmakingRequestStatus.MATCHMAKER_APPROVED.name)
+            count++
+        }
+
+        if (count > 0) log.info("[MatchExpiry] {}건 만료 처리 (deadline={})", count, deadline)
+        return count
+    }
+
+    /**
+     * 단계 진입 D+REMINDER_AFTER_DAYS 인 요청에 리마인더 이벤트를 발행한다.
+     * @return 발행 건수
+     */
+    fun remindPendingResponses(today: LocalDate = LocalDate.now()): Int {
+        val remindOn = today.minusDays(MatchmakingPolicy.REMINDER_AFTER_DAYS)
+        var count = 0
+
+        for (req in matchmakingRequestRepository.findByStatus(MatchmakingRequestStatus.PENDING)) {
+            if (req.createdAt.toLocalDate() != remindOn) continue
+            val requesterName = userRepository.findById(req.requesterId)?.publicInfo?.nickname ?: "요청자"
+            eventPublisher.publishEvent(
+                PaletteEvent.MatchmakingReminder(
+                    requestId = req.id.value.toString(),
+                    recipientId = req.matchmakerId.value.toString(),
+                    role = "MATCHMAKER",
+                    counterpartName = requesterName,
+                )
+            )
+            count++
+        }
+
+        for (req in matchmakingRequestRepository.findByStatus(MatchmakingRequestStatus.MATCHMAKER_APPROVED)) {
+            if (req.updatedAt.toLocalDate() != remindOn) continue
+            val requesterName = userRepository.findById(req.requesterId)?.publicInfo?.nickname ?: "상대"
+            eventPublisher.publishEvent(
+                PaletteEvent.MatchmakingReminder(
+                    requestId = req.id.value.toString(),
+                    recipientId = req.targetUserId.value.toString(),
+                    role = "TARGET",
+                    counterpartName = requesterName,
+                )
+            )
+            count++
+        }
+
+        if (count > 0) log.info("[MatchReminder] {}건 리마인더 발행 (day={})", count, remindOn)
+        return count
+    }
+
+    private fun expireOne(request: MatchmakingRequest, stage: String) {
+        val expired = matchmakingRequestRepository.save(request.expire())
+        val refunded = refundIfCharged(expired)
+        eventPublisher.publishEvent(
+            PaletteEvent.MatchmakingExpired(
+                requestId = expired.id.value.toString(),
+                requesterId = expired.requesterId.value.toString(),
+                stage = stage,
+                refundedPoints = refunded,
+            )
+        )
+    }
+
+    /** @return 실제 환불한 물감 (0이면 미환불) */
+    private fun refundIfCharged(request: MatchmakingRequest): Int {
+        val points = request.pointsCharged
+        if (points <= 0) return 0
+        return runCatching {
+            billingService.refund(
+                userId = request.requesterId.value.toString(),
+                points = points,
+                reason = "intro_refund:${request.id.value}",
+            )
+            points
+        }.onFailure {
+            log.warn(
+                "소개 요청 환불 실패 requester={} req={} points={} err={}",
+                request.requesterId.value, request.id.value, points, it.message,
+            )
+        }.getOrDefault(0)
     }
 
     private fun validateContactInfo(userId: UserId) {
@@ -206,5 +314,8 @@ class MatchmakingService(
 
         /** 지급 크레딧 유효기간(일) — 보너스 버킷. 성사는 드문 이벤트라 넉넉히. */
         const val MATCH_SUCCESS_CREDIT_VALID_DAYS = 90
+
+        /** 소개 요청 차감액 SoT — [PointPrice.INTRO_REQUEST] */
+        val INTRO_REQUEST_POINTS: Int = PointPrice.INTRO_REQUEST
     }
 }

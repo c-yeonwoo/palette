@@ -131,6 +131,52 @@ class NotificationEventListener(
             )
         }
 
+    // ── 요청 만료 ──────────────────────────────────────────────────────
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onMatchmakingExpired(event: PaletteEvent.MatchmakingExpired) = runSafely("MatchmakingExpired") {
+        val refundLine = if (event.refundedPoints > 0) {
+            " 차감된 ${event.refundedPoints} 물감은 자동 환불됐어요."
+        } else {
+            ""
+        }
+        notificationService.create(
+            userId = event.requesterId,
+            type = NotificationType.MATCH_EXPIRED,
+            title = "소개 요청이 만료됐어요",
+            body = "응답 기한이 지나 요청이 종료됐어요.$refundLine 마음에 드는 분께 다시 시도해보세요.",
+            metadata = mapOf(
+                "requestId" to event.requestId,
+                "stage" to event.stage,
+                "refundedPoints" to event.refundedPoints.toString(),
+            )
+        )
+    }
+
+    // ── 미응답 리마인더 ────────────────────────────────────────────────
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun onMatchmakingReminder(event: PaletteEvent.MatchmakingReminder) = runSafely("MatchmakingReminder") {
+        val (title, body) = when (event.role) {
+            "MATCHMAKER" -> "주선 요청을 확인해 주세요" to
+                "${event.counterpartName}님의 소개 요청이 기다리고 있어요. 며칠 뒤면 만료돼요."
+            else -> "소개 요청에 답해 주세요" to
+                "${event.counterpartName}님의 소개가 도착해 있어요. 며칠 뒤면 만료돼요."
+        }
+        notificationService.create(
+            userId = event.recipientId,
+            type = NotificationType.MATCH_REMINDER,
+            title = title,
+            body = body,
+            metadata = mapOf(
+                "requestId" to event.requestId,
+                "role" to event.role,
+            )
+        )
+    }
+
     // ── 연결 제안(Nudge) ───────────────────────────────────────────────
 
     @Async

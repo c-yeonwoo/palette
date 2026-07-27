@@ -78,6 +78,38 @@ class MatchmakingRequestTest : DescribeSpec({
             request.updatedAt shouldNotBe null
             request.createdAt shouldNotBe null
         }
+
+        it("자기 대상·자기 주선은 거부한다") {
+            io.kotest.assertions.throwables.shouldThrow<IllegalArgumentException> {
+                MatchmakingRequest.create(requesterId, requesterId, matchmakerId, null)
+            }
+            io.kotest.assertions.throwables.shouldThrow<IllegalArgumentException> {
+                MatchmakingRequest.create(requesterId, targetUserId, requesterId, null)
+            }
+            io.kotest.assertions.throwables.shouldThrow<IllegalArgumentException> {
+                MatchmakingRequest.create(requesterId, targetUserId, targetUserId, null)
+            }
+        }
+
+        it("createDirect는 자기 대상을 거부한다") {
+            io.kotest.assertions.throwables.shouldThrow<IllegalArgumentException> {
+                MatchmakingRequest.createDirect(requesterId, requesterId, null)
+            }
+        }
+    }
+
+    describe("만료") {
+        it("PENDING을 EXPIRED로 바꾼다") {
+            val expired = makeRequest(MatchmakingRequestStatus.PENDING).expire()
+            expired.status shouldBe MatchmakingRequestStatus.EXPIRED
+            expired.isTerminal() shouldBe true
+        }
+
+        it("COMPLETED는 만료할 수 없다") {
+            io.kotest.assertions.throwables.shouldThrow<IllegalArgumentException> {
+                makeRequest(MatchmakingRequestStatus.COMPLETED).expire()
+            }
+        }
     }
 
     describe("상태별 종료 여부") {
