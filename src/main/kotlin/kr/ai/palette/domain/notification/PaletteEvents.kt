@@ -49,6 +49,26 @@ sealed class PaletteEvent {
         val requesterId: String
     ) : PaletteEvent()
 
+    /** 단계 TTL 초과 만료: 요청자에게 알림 (+ 환불은 서비스에서 선처리) */
+    data class MatchmakingExpired(
+        val requestId: String,
+        val requesterId: String,
+        val stage: String, // PENDING | MATCHMAKER_APPROVED
+        val refundedPoints: Int,
+    ) : PaletteEvent()
+
+    /**
+     * 미응답 리마인더.
+     * @param recipientId 알림 수신자 (주선자 또는 대상)
+     * @param role MATCHMAKER | TARGET
+     */
+    data class MatchmakingReminder(
+        val requestId: String,
+        val recipientId: String,
+        val role: String,
+        val counterpartName: String,
+    ) : PaletteEvent()
+
     // ── 연결 제안(Nudge) 이벤트 ────────────────────────────────────────
 
     /**

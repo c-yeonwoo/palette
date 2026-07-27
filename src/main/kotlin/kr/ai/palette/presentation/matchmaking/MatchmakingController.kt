@@ -85,10 +85,21 @@ class MatchmakingController(
             }
         }
 
-        val targetUserId = UserId(UUID.fromString(request.targetUserId))
+        val targetUserId = runCatching { UserId(UUID.fromString(request.targetUserId)) }
+            .getOrElse { return ResponseEntity.badRequest().build() }
+        val matchmakerId = runCatching { UserId(UUID.fromString(request.matchmakerId)) }
+            .getOrElse { return ResponseEntity.badRequest().build() }
 
-        // Check if already requested
-        if (matchmakingRequestRepository.existsByRequesterIdAndTargetUserId(requesterId, targetUserId)) {
+        // 자기 주선 / 자기 대상 차단
+        if (requesterId == targetUserId ||
+            matchmakerId == requesterId ||
+            matchmakerId == targetUserId
+        ) {
+            return ResponseEntity.badRequest().build()
+        }
+
+        // 진행 중 요청만 중복 차단 — 만료·거절 후 재요청 허용
+        if (matchmakingRequestRepository.existsActiveByRequesterIdAndTargetUserId(requesterId, targetUserId)) {
             return ResponseEntity.badRequest().build()
         }
 
@@ -103,18 +114,24 @@ class MatchmakingController(
             return ResponseEntity.status(403).build()
         }
 
-        // Find matchmaker by real name
-        val matchmaker = findUserByRealName(request.matchmakerName)
+        // 주선자 UUID 계약 — 실명 findAll 스캔 제거 (동명이인·전수 조회 리스크)
+        val matchmaker = userRepository.findById(matchmakerId)
             ?: return ResponseEntity.badRequest().build()
 
         // ADR 0044 — 소개 요청 물감 차감. ADR 0045 — 무료 소개 1회 트라이얼 우선 소진.
         // 베타 기간(BetaPolicy)엔 차감/트라이얼 스킵 — 무료 (결제 유도 없음).
         val requesterIdStr = requesterId.value.toString()
+        var pointsCharged = 0
         if (!betaPolicy.freeUnlock) {
             val freeViaTrial = billingService.tryConsumeFreeIntroRequest(requesterIdStr)
             if (!freeViaTrial) {
                 try {
-                    billingService.consume(requesterIdStr, PointPrice.INTRO_REQUEST, "intro_request:to=${request.targetUserId}")
+                    billingService.consume(
+                        requesterIdStr,
+                        PointPrice.INTRO_REQUEST,
+                        "intro_request:to=${request.targetUserId}",
+                    )
+                    pointsCharged = PointPrice.INTRO_REQUEST
                 } catch (e: InsufficientBalanceException) {
                     return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).build()
                 }
@@ -123,9 +140,10 @@ class MatchmakingController(
 
         val matchmakingRequest = MatchmakingRequest.create(
             requesterId = requesterId,
-            targetUserId = UserId(UUID.fromString(request.targetUserId)),
+            targetUserId = targetUserId,
             matchmakerId = matchmaker.id,
-            requesterMessage = request.message
+            requesterMessage = request.message,
+            pointsCharged = pointsCharged,
         )
 
         val saved = matchmakingRequestRepository.save(matchmakingRequest)
@@ -162,9 +180,13 @@ class MatchmakingController(
         // 어뷰징 방지: 매칭 요청 rate limit (ADR 0023) — 일반 요청과 동일 버킷
         rateLimiter.enforce("match:${requesterId.value}", 10, Duration.ofDays(1), "매칭 요청이 너무 잦습니다. 잠시 후 다시 시도해주세요")
 
-        val targetUserId = UserId(UUID.fromString(request.targetUserId))
+        val targetUserId = runCatching { UserId(UUID.fromString(request.targetUserId)) }
+            .getOrElse { return ResponseEntity.badRequest().build() }
 
-        if (matchmakingRequestRepository.existsByRequesterIdAndTargetUserId(requesterId, targetUserId)) {
+        if (requesterId == targetUserId) {
+            return ResponseEntity.badRequest().build()
+        }
+        if (matchmakingRequestRepository.existsActiveByRequesterIdAndTargetUserId(requesterId, targetUserId)) {
             return ResponseEntity.badRequest().build()
         }
         if (blockService.isBlockedBetween(requesterId.value, targetUserId.value)) {
@@ -179,7 +201,7 @@ class MatchmakingController(
             MatchmakingRequest.createDirect(
                 requesterId = requesterId,
                 targetUserId = targetUserId,
-                requesterMessage = request.message
+                requesterMessage = request.message,
             )
         )
 
@@ -399,18 +421,16 @@ class MatchmakingController(
         return matchmaker?.privateInfo?.realName ?: matchmaker?.publicInfo?.nickname
     }
 
-    private fun findUserByRealName(realName: String): kr.ai.palette.domain.user.User? {
-        // This is a simplified implementation
-        // In a real scenario, you might want to add a method to UserRepository
-        return userRepository.findAll()
-            .firstOrNull { it.privateInfo.realName == realName }
-    }
 }
 
+/**
+ * 사람 주선 경로 생성 DTO.
+ * [matchmakerId] 는 UUID 문자열 — 실명 조회는 동명이인·전수 스캔 리스크로 폐기.
+ */
 data class CreateMatchmakingRequestDto(
     val targetUserId: String,
-    val matchmakerName: String,
-    val message: String?
+    val matchmakerId: String,
+    val message: String? = null,
 )
 
 data class CreateDirectRequestDto(

@@ -9,6 +9,11 @@ interface MatchmakingRequestJpaRepository : JpaRepository<MatchmakingRequestEnti
     fun findByRequesterId(requesterId: UUID): List<MatchmakingRequestEntity>
     fun findByRequesterIdAndStatus(requesterId: UUID, status: String): List<MatchmakingRequestEntity>
     fun existsByRequesterIdAndTargetUserId(requesterId: UUID, targetUserId: UUID): Boolean
+    fun existsByRequesterIdAndTargetUserIdAndStatusIn(
+        requesterId: UUID,
+        targetUserId: UUID,
+        statuses: Collection<String>,
+    ): Boolean
     fun findByRequesterIdAndTargetUserId(requesterId: UUID, targetUserId: UUID): MatchmakingRequestEntity?
     fun findByStatus(status: String): List<MatchmakingRequestEntity>
     fun findByRequesterIdOrTargetUserId(requesterId: UUID, targetUserId: UUID): List<MatchmakingRequestEntity>

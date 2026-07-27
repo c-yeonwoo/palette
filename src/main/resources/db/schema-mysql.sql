@@ -82,6 +82,7 @@
     create table matchmaking_requests (
         matchmaker_approved bit,
         target_accepted bit,
+        points_charged integer not null default 0,
         created_at datetime(6) not null,
         matchmaker_decided_at datetime(6),
         target_decided_at datetime(6),
@@ -429,6 +430,9 @@
         add column admin_note text,
         add column admin_last_updated_at datetime(6),
         add column admin_last_updated_by BINARY(16);
+
+    alter table matchmaking_requests
+        add column points_charged integer not null default 0;
 
     create table palette_pick_batch_runs (
         id BINARY(16) not null,

@@ -6,6 +6,8 @@ enum class NotificationType {
     MATCH_REJECTED,            // 요청자에게: 주선 거절
     MATCH_COMPLETED,           // 요청자+주선자에게: 매칭 성사
     MATCH_REJECTED_BY_TARGET,  // 요청자에게: 피주선자 거절
+    MATCH_EXPIRED,             // 요청자에게: 소개 요청 만료(+환불)
+    MATCH_REMINDER,            // 주선자/수신자: 미응답 리마인더
     FRIEND_REQUEST,            // 피요청자에게: 친구 요청
     FRIEND_ACCEPTED,           // 요청자에게: 친구 수락
     NUDGE_PROPOSED,            // 양 당사자에게: 지인이 연결을 제안

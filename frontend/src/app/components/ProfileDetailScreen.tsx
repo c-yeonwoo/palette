@@ -361,11 +361,15 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
   };
 
   const handleMatchmakerSelect = (matchmaker: MutualFriend) => {
+    if (!matchmaker.userId) {
+      toast.error("주선자 정보가 불완전해요. 잠시 후 다시 시도해주세요");
+      return;
+    }
     setSelectedMatchmaker(matchmaker);
   };
 
   const handleNextStep = () => {
-    if (!selectedMatchmaker) {
+    if (!selectedMatchmaker?.userId) {
       toast.error("주선자를 선택해주세요");
       return;
     }
@@ -373,14 +377,13 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
   };
 
   const handleConfirmMatchRequest = async () => {
-    if (!selectedMatchmaker) return;
+    if (!selectedMatchmaker?.userId) return;
 
     try {
       await api.post("/api/v1/matchmaking/request", {
         targetUserId: userId,
-        matchmakerName: selectedMatchmaker.name,
+        matchmakerId: selectedMatchmaker.userId,
         message: requestMessage || null,
-        offeredPoints: 0,
       });
 
       toast.success(`${selectedMatchmaker.name}님께 소개를 요청했습니다`);
@@ -838,14 +841,23 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
                 {/* Matchmaker List */}
                 <div className="flex-1 min-h-0 overflow-y-auto p-4">
                   <div className="space-y-2">
-                    {mutualFriends.map((friend, index) => (
+                    {mutualFriends.map((friend, index) => {
+                      const selectable = Boolean(friend.userId);
+                      const selected =
+                        selectable &&
+                        selectedMatchmaker?.userId === friend.userId;
+                      return (
                       <button
-                        key={index}
+                        key={friend.userId ?? `${friend.name}-${index}`}
+                        type="button"
+                        disabled={!selectable}
                         onClick={() => handleMatchmakerSelect(friend)}
                         className={`w-full text-left px-3 py-2.5 rounded-xl border-2 transition-all ${
-                          selectedMatchmaker?.name === friend.name
+                          selected
                             ? "border-brand/50 bg-brand-soft/50"
-                            : "border-border hover:border-primary/50 hover:bg-accent/5"
+                            : selectable
+                              ? "border-border hover:border-primary/50 hover:bg-accent/5"
+                              : "border-border opacity-50 cursor-not-allowed"
                         }`}
                       >
                         <div className="flex items-center justify-between">
@@ -858,9 +870,12 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
                               {friend.phoneHint && (
                                 <p className="text-xs text-muted-foreground">{friend.phoneHint}</p>
                               )}
+                              {!selectable && (
+                                <p className="text-xs text-muted-foreground">선택할 수 없어요</p>
+                              )}
                             </div>
                           </div>
-                          {selectedMatchmaker?.name === friend.name && (
+                          {selected && (
                             <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center flex-shrink-0">
                               <svg
                                 className="w-3 h-3 text-white"
@@ -879,7 +894,8 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
                           )}
                         </div>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -895,7 +911,7 @@ export function ProfileDetailScreen({ userId, onBack, mutualFriends = [], degree
                   <Button
                     className="flex-1"
                     onClick={handleNextStep}
-                    disabled={!selectedMatchmaker?.name}
+                    disabled={!selectedMatchmaker?.userId}
                   >
                     다음
                   </Button>

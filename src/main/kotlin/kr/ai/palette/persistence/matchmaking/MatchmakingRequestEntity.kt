@@ -63,6 +63,10 @@ class MatchmakingRequestEntity(
     @Column(name = "updated_at", nullable = false)
     val updatedAt: LocalDateTime,
 
+    /** 생성 시 차감 물감 (거절·만료 환불용). 기본 0 = 무료/트라이얼 */
+    @Column(name = "points_charged", nullable = false)
+    val pointsCharged: Int = 0,
+
     // 운영자 메모 / 강제 변경 audit (ADR 0012)
     @Column(name = "admin_note", columnDefinition = "TEXT")
     val adminNote: String? = null,

@@ -17,6 +17,8 @@ data class MatchmakingRequest(
     val status: MatchmakingRequestStatus,
     val createdAt: LocalDateTime,
     val updatedAt: LocalDateTime,
+    /** 생성 시 실제 차감된 물감. 0이면 베타무료/트라이얼. 거절·만료 환불 기준. */
+    val pointsCharged: Int = 0,
     /** 운영자 메모 — 분쟁 대응 / 강제 변경 사유 기록 (ADR 0012) */
     val adminNote: String? = null,
     val adminLastUpdatedAt: LocalDateTime? = null,
@@ -27,8 +29,13 @@ data class MatchmakingRequest(
             requesterId: UserId,
             targetUserId: UserId,
             matchmakerId: UserId,
-            requesterMessage: String?
+            requesterMessage: String?,
+            pointsCharged: Int = 0,
         ): MatchmakingRequest {
+            require(requesterId != targetUserId) { "자기 자신에게 소개를 요청할 수 없습니다" }
+            require(matchmakerId != requesterId) { "요청자가 자신을 주선자로 지정할 수 없습니다" }
+            require(matchmakerId != targetUserId) { "대상자를 주선자로 지정할 수 없습니다" }
+            require(pointsCharged >= 0) { "pointsCharged 는 0 이상" }
             val now = LocalDateTime.now()
             return MatchmakingRequest(
                 id = MatchmakingRequestId(),
@@ -40,7 +47,8 @@ data class MatchmakingRequest(
                 targetUserDecision = null,
                 status = MatchmakingRequestStatus.PENDING,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                pointsCharged = pointsCharged,
             )
         }
 
@@ -52,8 +60,11 @@ data class MatchmakingRequest(
         fun createDirect(
             requesterId: UserId,
             targetUserId: UserId,
-            requesterMessage: String?
+            requesterMessage: String?,
+            pointsCharged: Int = 0,
         ): MatchmakingRequest {
+            require(requesterId != targetUserId) { "자기 자신에게 소개를 요청할 수 없습니다" }
+            require(pointsCharged >= 0) { "pointsCharged 는 0 이상" }
             val now = LocalDateTime.now()
             return MatchmakingRequest(
                 id = MatchmakingRequestId(),
@@ -65,7 +76,8 @@ data class MatchmakingRequest(
                 targetUserDecision = null,
                 status = MatchmakingRequestStatus.MATCHMAKER_APPROVED,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                pointsCharged = pointsCharged,
             )
         }
     }
@@ -130,12 +142,30 @@ data class MatchmakingRequest(
         )
     }
 
+    /**
+     * 단계별 응답 기한 초과로 만료. PENDING(주선자 대기) 또는 MATCHMAKER_APPROVED(수신자 대기)만.
+     */
+    fun expire(): MatchmakingRequest {
+        require(
+            status == MatchmakingRequestStatus.PENDING ||
+                status == MatchmakingRequestStatus.MATCHMAKER_APPROVED
+        ) { "대기 중인 요청만 만료할 수 있습니다" }
+        return copy(
+            status = MatchmakingRequestStatus.EXPIRED,
+            updatedAt = LocalDateTime.now(),
+        )
+    }
+
     fun isTerminal(): Boolean = status in setOf(
         MatchmakingRequestStatus.COMPLETED,
         MatchmakingRequestStatus.REJECTED_BY_MATCHMAKER,
         MatchmakingRequestStatus.REJECTED_BY_TARGET,
         MatchmakingRequestStatus.CANCELLED_BY_ADMIN,
+        MatchmakingRequestStatus.EXPIRED,
     )
+
+    /** 팔레트 Pick placeholder — matchmakerId == requesterId */
+    fun isDirectPick(): Boolean = matchmakerId == requesterId
 
     /**
      * 운영자가 매칭 요청을 강제 변경 — 분쟁 대응 / 정책 위반 시 사용.
@@ -177,5 +207,15 @@ enum class MatchmakingRequestStatus {
     REJECTED_BY_MATCHMAKER,     // 주선자 거절 (종료)
     COMPLETED,                  // 매칭 성사 (피주선자 수락)
     REJECTED_BY_TARGET,         // 피주선자 거절 (종료)
-    CANCELLED_BY_ADMIN          // 운영자 강제 취소 (분쟁/정책 위반 — ADR 0012)
+    CANCELLED_BY_ADMIN,         // 운영자 강제 취소 (분쟁/정책 위반 — ADR 0012)
+    EXPIRED,                    // 단계별 TTL 초과 자동 만료 (환불 대상)
+}
+
+/** 주선 요청 만료·리마인더 정책값 */
+object MatchmakingPolicy {
+    /** 각 단계(주선자 대기 / 수신자 대기) 응답 기한 */
+    const val STAGE_TTL_DAYS: Long = 7
+
+    /** 단계 진입 후 리마인더를 보내는 경과일 (정확일 매칭) */
+    const val REMINDER_AFTER_DAYS: Long = 2
 }

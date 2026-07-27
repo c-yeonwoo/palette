@@ -34,6 +34,18 @@ class MatchmakingRequestRepositoryImpl(
         return jpaRepository.existsByRequesterIdAndTargetUserId(requesterId.value, targetUserId.value)
     }
 
+    override fun existsActiveByRequesterIdAndTargetUserId(requesterId: UserId, targetUserId: UserId): Boolean {
+        val active = listOf(
+            MatchmakingRequestStatus.PENDING.name,
+            MatchmakingRequestStatus.MATCHMAKER_APPROVED.name,
+        )
+        return jpaRepository.existsByRequesterIdAndTargetUserIdAndStatusIn(
+            requesterId.value,
+            targetUserId.value,
+            active,
+        )
+    }
+
     override fun findByRequesterIdAndTargetUserId(requesterId: UserId, targetUserId: UserId): MatchmakingRequest? {
         return jpaRepository.findByRequesterIdAndTargetUserId(requesterId.value, targetUserId.value)
             ?.let { mapper.toDomain(it) }
